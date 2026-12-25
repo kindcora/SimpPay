@@ -1,7 +1,6 @@
 package org.simpmc.simppay.listener.internal.payment;
 
 import com.tcoded.folialib.wrapper.task.WrappedTask;
-import io.papermc.paper.util.Tick;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
@@ -21,7 +20,6 @@ import org.simpmc.simppay.model.PaymentResult;
 import org.simpmc.simppay.model.detail.CardDetail;
 import org.simpmc.simppay.util.MessageUtil;
 
-import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -184,7 +182,7 @@ public class PaymentHandlingListener implements Listener {
             } finally {
                 pollInFlight.set(false);
             }
-        }, 1L, Tick.tick().fromDuration(Duration.ofSeconds(interval)));
+        }, 1L, interval * 20L);
     }
 
     private void finishPolling(SPPlugin plugin, UUID paymentID, WrappedTask task) {

@@ -21,16 +21,23 @@ dependencies {
         exclude group: 'me.clip.placeholderapi', module: 'libs'
     }
     compileOnly('org.geysermc.floodgate:api:2.2.4-SNAPSHOT')
-    implementation("de.exlll:configlib-paper:4.6.0") {
-        exclude group: 'org.yaml', module: 'snakeyaml-engine'
+    implementation("de.exlll:configlib-paper:4.8.1")
+    implementation("com.tcoded:FoliaLib:0.5.2")
+    // InventoryFramework 3.8.0-rc1 adds Minecraft 26.x support while staying Java 8/17 bytecode;
+    // platform-paper 3.7.2 provides the byte-identical PaperInventoryFactory compiled for Java 21
+    // (avoiding 3.8.0-rc1's Java 25 class version so one universal JAR works on both 1.21/Java 21 and 26.x/Java 25).
+    implementation('me.devnatan:inventory-framework-platform-bukkit:3.8.0-rc1')
+    implementation('me.devnatan:inventory-framework-platform-paper:3.7.2') {
+        transitive = false
     }
-    implementation "dev.jorel:commandapi-bukkit-shade:9.7.0"
-    implementation("com.tcoded:FoliaLib:0.5.1")
-    implementation('me.devnatan:inventory-framework-platform-bukkit:3.3.8')
-    implementation 'me.devnatan:inventory-framework-anvil-input:3.3.8'
-    implementation('me.devnatan:inventory-framework-platform-paper:3.3.8')
-    implementation("com.github.retrooper:packetevents-spigot:2.8.0")
-    implementation('net.wesjd:anvilgui:1.10.5-SNAPSHOT')
+    implementation("com.github.retrooper:packetevents-spigot:2.15.1") {
+        // Paper 1.21.x (Adventure 4.x) and Paper 26.4+ (Adventure 5.x) already provide these natively
+        exclude group: 'net.kyori', module: 'adventure-api'
+        exclude group: 'net.kyori', module: 'adventure-key'
+        exclude group: 'net.kyori', module: 'examination-api'
+        exclude group: 'net.kyori', module: 'examination-string'
+    }
+    implementation('net.wesjd:anvilgui:1.10.13-SNAPSHOT')
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -61,14 +68,97 @@ shadowJar {
         destinationDirectory.set(file("$projectDir/../build/libs"))
     }
     relocate("de.exlll.configlib", "me.typical.lib.configlib")
-    relocate("dev.jorel.commandapi", "me.typical.lib.commandapi")
+    relocate("org.snakeyaml.engine", "me.typical.lib.snakeyaml.engine")
     relocate("com.tcoded.folialib", "me.typical.lib.folialib")
     relocate("me.devnatan.inventoryframework", "me.typical.lib.inventoryframework")
     relocate("org.json.json", "me.typical.lib.json")
     relocate("io.github.retrooper.packetevents", "me.typical.lib.io.packetevents")
     relocate("com.github.retrooper.packetevents", "me.typical.lib.com.packetevents")
+    relocate("net.kyori.adventure.nbt", "me.typical.lib.kyori.nbt")
     relocate("net.wesjd.anvilgui", "me.typical.lib.anvilgui")
     relocate("kotlin", "me.typical.lib.kotlin")
+    exclude("META-INF/INDEX.LIST", "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "module-info.class")
+}
+
+tasks.register('verifyUniversalJar') {
+    dependsOn shadowJar
+    doLast {
+        def jarFile = shadowJar.archiveFile.get().asFile
+        if (!jarFile.exists()) {
+            throw new GradleException("Expected shadowJar does not exist: ${jarFile}")
+        }
+        def zf = new java.util.zip.ZipFile(jarFile)
+        try {
+            def badBytecode = []
+            def leakedPackages = []
+            def forbiddenPrefixes = [
+                    'net/kyori/adventure/',
+                    'net/kyori/examination/',
+                    'org/snakeyaml/engine/',
+                    'com/github/retrooper/packetevents/',
+                    'io/github/retrooper/packetevents/',
+                    'com/tcoded/folialib/',
+                    'me/devnatan/inventoryframework/',
+                    'net/wesjd/anvilgui/',
+                    'org/junit/'
+            ]
+            def requiredEntries = [
+                    'plugin.yml',
+                    'org/simpmc/simppay/SPPlugin.class',
+                    'me/typical/lib/anvilgui/version/Wrapper1_21_R1.class',
+                    'me/typical/lib/anvilgui/version/Wrapper1_21_R7.class',
+                    'me/typical/lib/anvilgui/version/Wrapper26_R1.class',
+                    'me/typical/lib/inventoryframework/internal/PaperInventoryFactory.class',
+                    'me/typical/lib/com/packetevents/PacketEvents.class'
+            ]
+            def allNames = [] as Set
+            zf.entries().each { entry ->
+                def name = entry.name
+                allNames.add(name)
+                if (name.endsWith('.class') && !name.startsWith('META-INF/versions/')) {
+                    def is = zf.getInputStream(entry)
+                    try {
+                        byte[] header = new byte[8]
+                        if (is.read(header) == 8) {
+                            int major = ((header[6] & 0xFF) << 8) | (header[7] & 0xFF)
+                            if (major > 65) {
+                                badBytecode.add("${name} (major=${major}, Java ${major - 44})")
+                            }
+                        }
+                    } finally {
+                        is.close()
+                    }
+                    forbiddenPrefixes.each { prefix ->
+                        if (name.startsWith(prefix)) {
+                            leakedPackages.add(name)
+                        }
+                    }
+                }
+            }
+            if (!badBytecode.isEmpty()) {
+                throw new GradleException("Universal 1.21/26.x JAR contains > Java 21 bytecode: ${badBytecode.take(10)}")
+            }
+            if (!leakedPackages.isEmpty()) {
+                throw new GradleException("ShadowJar contains unrelocated or leaked classes: ${leakedPackages.take(10)}")
+            }
+            requiredEntries.each { req ->
+                if (!allNames.contains(req)) {
+                    throw new GradleException("ShadowJar missing required entry: ${req}")
+                }
+            }
+            def pluginYml = zf.getInputStream(zf.getEntry('plugin.yml')).getText('UTF-8')
+            if (!pluginYml.contains("api-version: '1.21'") || !pluginYml.contains("version: '${project.version}'")) {
+                throw new GradleException("Unexpected plugin.yml header:\n${pluginYml}")
+            }
+            logger.lifecycle("verifyUniversalJar PASSED: ${jarFile.name} (${allNames.size()} entries, <= Java 21 bytecode, clean relocations, 1.21.x + 26.x ready)")
+        } finally {
+            zf.close()
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyUniversalJar')
 }
 tasks.register('sendRconCommand') {
     description = 'Sends "res" command to the Minecraft server via RCON'

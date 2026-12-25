@@ -1,36 +1,55 @@
 package org.simpmc.simppay.commands.root;
 
-import dev.jorel.commandapi.CommandAPICommand;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.NotNull;
 import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.menu.PaymentHistoryView;
+import org.simpmc.simppay.util.MessageUtil;
 
-public class ViewHistoryCommand {
-    public ViewHistoryCommand() {
-        new CommandAPICommand("lichsunapthe")
-                .withPermission("simppay.lichsunapthe")
-                .withAliases("napthehistory", "xemgdnapthe")
-                .executesPlayer((player, args) -> {
-                    SPPlugin plugin = SPPlugin.getInstance();
-                    boolean isFloodgateUUID = player.getUniqueId().getMostSignificantBits() == 0;
-                    boolean floodgateEnabled = plugin.isFloodgateEnabled();
-                    if (floodgateEnabled && isFloodgateUUID) {
-                        plugin.getFoliaLib().getScheduler().runAsync(task -> {
-                            try {
-                                Class<?> viewHistoryFormClass = Class.forName("org.simpmc.simppay.forms.ViewHistoryForm");
-                                Object form = viewHistoryFormClass.getMethod("getHistoryForm", Player.class).invoke(null, player);
+import java.util.Collections;
+import java.util.List;
 
-                                Class<?> floodgateUtilClass = Class.forName("org.simpmc.simppay.util.FloodgateUtil");
-                                floodgateUtilClass.getMethod("sendForm", java.util.UUID.class, Object.class)
-                                        .invoke(null, player.getUniqueId(), form);
-                            } catch (Exception e) {
-                                e.printStackTrace();
-                            }
-                        });
-                        return;
-                    }
-                    plugin.getViewFrame().open(PaymentHistoryView.class, player);
-                })
-                .register();
+public class ViewHistoryCommand implements CommandExecutor, TabCompleter {
+
+    @Override
+    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
+        if (!(sender instanceof Player player)) {
+            MessageUtil.sendMessage(sender, "<color:#ff0000>Lệnh này chỉ dành cho người chơi!");
+            return true;
+        }
+        if (!player.hasPermission("simppay.lichsunapthe")) {
+            MessageUtil.sendMessage(player, "<color:#ff0000>Bạn không có quyền sử dụng lệnh này!");
+            return true;
+        }
+
+        SPPlugin plugin = SPPlugin.getInstance();
+        boolean isFloodgateUUID = player.getUniqueId().getMostSignificantBits() == 0;
+        boolean floodgateEnabled = plugin.isFloodgateEnabled();
+        if (floodgateEnabled && isFloodgateUUID) {
+            plugin.getFoliaLib().getScheduler().runAsync(task -> {
+                try {
+                    Class<?> viewHistoryFormClass = Class.forName("org.simpmc.simppay.forms.ViewHistoryForm");
+                    Object form = viewHistoryFormClass.getMethod("getHistoryForm", Player.class).invoke(null, player);
+
+                    Class<?> floodgateUtilClass = Class.forName("org.simpmc.simppay.util.FloodgateUtil");
+                    floodgateUtilClass.getMethod("sendForm", java.util.UUID.class, Object.class)
+                            .invoke(null, player.getUniqueId(), form);
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            });
+            return true;
+        }
+        plugin.getViewFrame().open(PaymentHistoryView.class, player);
+        return true;
+    }
+
+    @Override
+    public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, @NotNull String[] args) {
+        return Collections.emptyList();
     }
 }

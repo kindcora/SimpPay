@@ -1,6 +1,5 @@
 package org.simpmc.simppay.forms;
 
-import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.geysermc.cumulus.form.CustomForm;
 import org.simpmc.simppay.SPPlugin;
@@ -27,7 +26,7 @@ public class NaptheForm {
                 .title("SimpPay - Nạp thẻ")
                 .dropdown("Loại Thẻ", cardTypes)
                 .dropdown("Mệnh Giá", CardPrice.getAllCardPricesFormatted())
-                .label(ChatColor.RED + "Lưu ý: Nhập sai mệnh giá sẽ nhận xu tương ứng giá trị thật của thẻ")
+                .label("§cLưu ý: Nhập sai mệnh giá sẽ nhận xu tương ứng giá trị thật của thẻ")
                 .input("Số Serial", "Nhập số serial của thẻ")
                 .input("Mã Thẻ", "Nhập mã PIN của thẻ")
                 .label("Bấm Submit để nạp thẻ")

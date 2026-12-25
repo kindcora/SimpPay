@@ -1,11 +1,12 @@
-# SimpPay [![Discord](https://img.shields.io/discord/1353293624238145626.svg?label=&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.typicalsmc.me/discord) ![Supported server version](https://img.shields.io/badge/minecraft-1.13%20--_1.21.4-green) ![Java 21](https://img.shields.io/badge/java-21-orange)
+# SimpPay [![Discord](https://img.shields.io/discord/1353293624238145626.svg?label=&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.typicalsmc.me/discord) ![Supported server version](https://img.shields.io/badge/minecraft-1.21.x%20%7C%2026.x-green) ![Java 21+](https://img.shields.io/badge/java-21%2B-orange)
 
 Ngôn ngữ: **[Tiếng Việt](README_VN.md)** | [English](README.md)
 
-Giải pháp thanh toán chuyển khoản VietQR và nạp thẻ cào tự động dành cho Server Minecraft Việt Nam (hỗ trợ Paper / Purpur / Folia).
+Giải pháp thanh toán chuyển khoản VietQR và nạp thẻ cào tự động dành cho Server Minecraft Việt Nam (hỗ trợ Paper / Purpur / Folia — **1 bản JAR duy nhất chạy cho cả Minecraft 1.21.0–1.21.11 lẫn 26.1–26.4+**).
 
 - **Cổng thanh toán hỗ trợ:** [PayOS](https://payos.vn/) (chuyển khoản VietQR), [TheSieuToc](https://thesieutoc.net/) (thẻ cào)
-- **Tải bản build mới nhất:** [GitHub Releases](https://github.com/kindcora/SimpPay/releases)
+- **Tải file plugin `.jar` đã biên dịch cho server:** [GitHub Releases](https://github.com/kindcora/SimpPay/releases)
+- **Maven Packages:** [GitHub Packages](https://github.com/kindcora/SimpPay/packages) (`org.simpmc:simppay-api`, `org.simpmc:simppay-paper`)
 
 ![Bstats](https://bstats.org/signatures/bukkit/SimpPay.svg)
 
@@ -13,6 +14,10 @@ Giải pháp thanh toán chuyển khoản VietQR và nạp thẻ cào tự độ
 
 ## Tính năng nổi bật
 
+- **Tương thích toàn bộ `1.21.x` & `26.x` trong 1 file JAR duy nhất:**
+  - Biên dịch ở chuẩn bytecode **Java 21** — chạy trực tiếp trên cả **Minecraft `1.21.0 – 1.21.11` (Java 21)** lẫn **Minecraft `26.1 – 26.4+` (Java 25, server unobfuscated)**
+  - Hệ thống lệnh Bukkit/Paper thuần (không phụ thuộc NMS) và giao diện nhập thẻ Anvil native (`MenuType.ANVIL` / `AnvilView`) trên 1.21.4–26.x+ kèm fallback `AnvilGUI 1.10.13` cho 1.21.0–1.21.3
+  - Tích hợp `PacketEvents 2.15.1`, `InventoryFramework 3.8.0-rc1` (hỗ trợ 26.x), `FoliaLib 0.5.2` và `ConfigLib 4.8.1`
 - **Tự động nạp thẻ cào (TheSieuToc) & chuyển khoản QR (PayOS)** hiển thị bản đồ QR trực tiếp trên tay kèm link thanh toán dự phòng
 - **Gia cố an toàn giao dịch tiền thật:**
   - Khóa kết toán nguyên tử (single-settlement) & chặn idempotency chống cộng trùng xu, chạy trùng lệnh hoặc ghi trùng DB
@@ -21,7 +26,7 @@ Giải pháp thanh toán chuyển khoản VietQR và nạp thẻ cào tự độ
   - Tính xu chính xác bằng `BigDecimal` (tránh sai số làm tròn dấu phẩy động)
   - Khởi tạo bảng & index an toàn khi restart trên cả **H2** lẫn **MySQL**, kèm log đối soát `[SimpPay-Audit]`
 - **Mốc nạp & thưởng nạp lần đầu:** Mốc nạp cá nhân và toàn server theo toàn thời gian / ngày / tuần / tháng / năm có BossBar theo dõi tiến độ
-- **Hỗ trợ đa nền tảng:** Paper / Folia và giao diện Form cho người chơi Bedrock / GeyserMC qua Floodgate
+- **Hỗ trợ đa nền tảng:** Paper / Purpur / Folia và giao diện Form cho người chơi Bedrock / GeyserMC qua Floodgate
 - **Lịch sử nạp & Bảng xếp hạng:** Menu xem lịch sử nạp và đầy đủ PlaceholderAPI
 
 ---
@@ -29,7 +34,7 @@ Giải pháp thanh toán chuyển khoản VietQR và nạp thẻ cào tự độ
 ## Hướng dẫn cài đặt
 
 1. **Yêu cầu:**
-   - Java **21+** và máy chủ Paper / Purpur / Folia (`1.13 – 1.21.4`)
+   - **Minecraft `1.21.0 – 1.21.11`** (Java 21+) hoặc **Minecraft `26.1 – 26.4+`** (Java 25+) dùng Paper / Purpur / Folia
    - [PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
    - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
    - *(Tùy chọn, cho Bedrock)* [Floodgate](https://geysermc.org/download?project=floodgate)

@@ -1,7 +1,5 @@
 package org.simpmc.simppay.commands.sub.banking;
 
-import dev.jorel.commandapi.CommandAPICommand;
-import dev.jorel.commandapi.executors.CommandArguments;
 import org.bukkit.entity.Player;
 import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.config.ConfigManager;
@@ -12,12 +10,8 @@ import org.simpmc.simppay.util.MessageUtil;
 import java.util.UUID;
 
 public class CancelCommand {
-    public static CommandAPICommand commandCreate() {
-        return new CommandAPICommand("cancel")
-                .executesPlayer(CancelCommand::execute);
-    }
 
-    public static void execute(Player player, CommandArguments args) {
+    public static void execute(Player player) {
         SPPlugin plugin = SPPlugin.getInstance();
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         UUID playerUUID = player.getUniqueId();

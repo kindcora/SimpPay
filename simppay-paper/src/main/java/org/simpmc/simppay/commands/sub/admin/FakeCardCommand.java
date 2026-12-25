@@ -1,11 +1,7 @@
 package org.simpmc.simppay.commands.sub.admin;
 
-import dev.jorel.commandapi.CommandAPICommand;
-import dev.jorel.commandapi.arguments.BooleanArgument;
-import dev.jorel.commandapi.executors.CommandArguments;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.data.card.CardPrice;
 import org.simpmc.simppay.data.card.CardType;
 import org.simpmc.simppay.event.PaymentSuccessEvent;
@@ -16,18 +12,7 @@ import java.util.UUID;
 
 public class FakeCardCommand {
 
-    public static CommandAPICommand commandCreate() {
-        return new CommandAPICommand("fakecard")
-                .withPermission("simppay.admin.fakecard")
-                .withArguments(
-                        new BooleanArgument("wrongPrice")
-                )
-                .executesPlayer(FakeCardCommand::execute);
-    }
-
-    public static void execute(Player player, CommandArguments args) {
-        SPPlugin plugin = SPPlugin.getInstance();
-
+    public static void execute(Player player, boolean wrongPrice) {
         Payment payment = new Payment(
                 UUID.randomUUID(),
                 player.getUniqueId(),
@@ -40,7 +25,6 @@ public class FakeCardCommand {
                         10000
                 )
         );
-        boolean wrongPrice = (boolean) args.get("wrongPrice");
         Bukkit.getPluginManager().callEvent(new PaymentSuccessEvent(payment, wrongPrice));
     }
 }

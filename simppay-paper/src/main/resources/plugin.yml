@@ -1,10 +1,10 @@
 name: SimpPay
 version: '$version'
 main: org.simpmc.simppay.SPPlugin
-api-version: '1.13'
+api-version: '1.21'
 author: 'typical.smc'
-description: 'Payment solution for Vietnamese Minecraft Servers'
-website: 'https://github.com/SimpMC-Studio/SimpPay'
+description: 'Payment solution for Vietnamese Minecraft Servers (Paper/Folia 1.21.x & 26.x)'
+website: 'https://github.com/kindcora/SimpPay'
 folia-supported: true
 libraries:
   - com.h2database:h2:2.3.232
@@ -12,12 +12,34 @@ libraries:
   - com.zaxxer:HikariCP:6.3.0
   - com.j256.ormlite:ormlite-jdbc:6.1
   - commons-codec:commons-codec:1.18.0
-#  - redis.clients:jedis:4.3.1
 depend:
   - PlaceholderAPI
   - PlayerPoints
 softdepend:
   - floodgate
+commands:
+  napthe:
+    description: Open prepaid mobile card recharge menu
+    usage: /napthe
+    permission: simppay.napthe
+  napthenhanh:
+    description: Quick prepaid card recharge command
+    usage: /napthenhanh <serial> <pin> <amount> <telco>
+    permission: simppay.napthenhanh
+  banking:
+    description: Bank deposit via PayOS VietQR
+    aliases: [bank]
+    usage: /bank <amount|cancel>
+    permission: simppay.banking
+  lichsunapthe:
+    description: View personal recharge history
+    aliases: [napthehistory, xemgdnapthe]
+    usage: /lichsunapthe
+    permission: simppay.lichsunapthe
+  simppayadmin:
+    description: SimpPay administration commands
+    usage: /simppayadmin <reload|viewhistory|deleteplayer|reloadservermilestone|reloadplayermilestone|fakebank|fakecard>
+    permission: simppay.admin
 permissions:
   simppay.napthe:
     default: true

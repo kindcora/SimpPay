@@ -1,7 +1,5 @@
 package org.simpmc.simppay.forms;
 
-import com.google.common.base.Preconditions;
-import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.geysermc.cumulus.form.SimpleForm;
 import org.simpmc.simppay.SPPlugin;
@@ -20,7 +18,7 @@ public class ViewHistoryForm {
             simpleForm.content("Bạn chưa có giao dịch nạp nào.");
         }
         for (PaymentRecord paymentRecord : paymentRecords) {
-            String message = String.format(ChatColor.DARK_GREEN + "Số tiền: %s",
+            String message = String.format("§2Số tiền: %s",
                     String.format("%,.0f", paymentRecord.getAmount()) + "đ");
             simpleForm.button(message); // TODO: make form configurable
         }

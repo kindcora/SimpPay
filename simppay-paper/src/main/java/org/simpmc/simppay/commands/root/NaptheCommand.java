@@ -1,33 +1,53 @@
 package org.simpmc.simppay.commands.root;
 
-import dev.jorel.commandapi.CommandAPICommand;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Player;
+import org.jetbrains.annotations.NotNull;
 import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.menu.card.CardListView;
+import org.simpmc.simppay.util.MessageUtil;
 
-public class NaptheCommand {
+import java.util.Collections;
+import java.util.List;
 
-    public NaptheCommand() {
-        new CommandAPICommand("napthe")
-                .withPermission("simppay.napthe")
-                .executesPlayer((player, args) -> {
-                    // start a new napthe session
-                    boolean isFloodgateUUID = player.getUniqueId().getMostSignificantBits() == 0;
-                    boolean floodgateEnabled = SPPlugin.getInstance().isFloodgateEnabled();
-                    if (floodgateEnabled && isFloodgateUUID) {
-                        try {
-                            Class<?> naptheFormClass = Class.forName("org.simpmc.simppay.forms.NaptheForm");
-                            Object form = naptheFormClass.getMethod("getNapTheForm", org.bukkit.entity.Player.class).invoke(null, player);
+public class NaptheCommand implements CommandExecutor, TabCompleter {
 
-                            Class<?> floodgateUtilClass = Class.forName("org.simpmc.simppay.util.FloodgateUtil");
-                            floodgateUtilClass.getMethod("sendForm", java.util.UUID.class, Object.class)
-                                    .invoke(null, player.getUniqueId(), form);
-                        } catch (Exception e) {
-                            e.printStackTrace();
-                        }
-                        return;
-                    }
-                    SPPlugin.getInstance().getViewFrame().open(CardListView.class, player);
-                })
-                .register();
+    @Override
+    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
+        if (!(sender instanceof Player player)) {
+            MessageUtil.sendMessage(sender, "<color:#ff0000>Lệnh này chỉ dành cho người chơi!");
+            return true;
+        }
+        if (!player.hasPermission("simppay.napthe")) {
+            MessageUtil.sendMessage(player, "<color:#ff0000>Bạn không có quyền sử dụng lệnh này!");
+            return true;
+        }
+
+        // start a new napthe session
+        boolean isFloodgateUUID = player.getUniqueId().getMostSignificantBits() == 0;
+        boolean floodgateEnabled = SPPlugin.getInstance().isFloodgateEnabled();
+        if (floodgateEnabled && isFloodgateUUID) {
+            try {
+                Class<?> naptheFormClass = Class.forName("org.simpmc.simppay.forms.NaptheForm");
+                Object form = naptheFormClass.getMethod("getNapTheForm", Player.class).invoke(null, player);
+
+                Class<?> floodgateUtilClass = Class.forName("org.simpmc.simppay.util.FloodgateUtil");
+                floodgateUtilClass.getMethod("sendForm", java.util.UUID.class, Object.class)
+                        .invoke(null, player.getUniqueId(), form);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+            return true;
+        }
+        SPPlugin.getInstance().getViewFrame().open(CardListView.class, player);
+        return true;
+    }
+
+    @Override
+    public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, @NotNull String[] args) {
+        return Collections.emptyList();
     }
 }

@@ -1,11 +1,12 @@
-# SimpPay [![Discord](https://img.shields.io/discord/1353293624238145626.svg?label=&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.typicalsmc.me/discord) ![Supported server version](https://img.shields.io/badge/minecraft-1.13%20--_1.21.4-green) ![Java 21](https://img.shields.io/badge/java-21-orange)
+# SimpPay [![Discord](https://img.shields.io/discord/1353293624238145626.svg?label=&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.typicalsmc.me/discord) ![Supported server version](https://img.shields.io/badge/minecraft-1.21.x%20%7C%2026.x-green) ![Java 21+](https://img.shields.io/badge/java-21%2B-orange)
 
 Language: [Vietnamese](README_VN.md) | **[English](README.md)**
 
-Automated VietQR bank transfer and prepaid mobile card recharge plugin for Vietnamese Minecraft servers (Paper / Purpur / Folia).
+Automated VietQR bank transfer and prepaid mobile card recharge plugin for Vietnamese Minecraft servers (Paper / Purpur / Folia — **Minecraft 1.21.0–1.21.11 & 26.1–26.4+** in a single universal JAR).
 
 - **Supported payment gateways:** [PayOS](https://payos.vn/) (VietQR banking), [TheSieuToc](https://thesieutoc.net/) (prepaid scratch cards)
-- **Download latest release:** [GitHub Releases](https://github.com/kindcora/SimpPay/releases)
+- **Download compiled server plugin JAR:** [GitHub Releases](https://github.com/kindcora/SimpPay/releases)
+- **Maven Packages:** [GitHub Packages](https://github.com/kindcora/SimpPay/packages) (`org.simpmc:simppay-api`, `org.simpmc:simppay-paper`)
 
 ![Bstats](https://bstats.org/signatures/bukkit/SimpPay.svg)
 
@@ -13,6 +14,10 @@ Automated VietQR bank transfer and prepaid mobile card recharge plugin for Vietn
 
 ## Features
 
+- **Universal 1.21.x & 26.x Support (Single JAR):**
+  - Compiled to Java 21 bytecode — runs natively on both **Minecraft 1.21.0–1.21.11 (Java 21)** and **Minecraft 26.1–26.4+ (Java 25, unobfuscated Paper/Folia)**
+  - Zero-NMS native Bukkit/Paper commands & zero-NMS Paper `MenuType.ANVIL` (`AnvilView`) input on 1.21.4–26.x+ (with `AnvilGUI 1.10.13` fallback for 1.21.0–1.21.3)
+  - Powered by `PacketEvents 2.15.1`, `InventoryFramework 3.8.0-rc1` (26.x support), `FoliaLib 0.5.2`, and `ConfigLib 4.8.1`
 - **Automated Banking (PayOS VietQR)** & **Scratch Card Recharge (TheSieuToc)** with QR map display and clickable checkout link
 - **Real-Money Transaction Hardening:**
   - Atomic single-settlement claiming & idempotency guards to prevent double-crediting coins, commands, or DB rows
@@ -21,7 +26,7 @@ Automated VietQR bank transfer and prepaid mobile card recharge plugin for Vietn
   - Exact `BigDecimal` coin calculation (eliminates floating-point truncation)
   - Idempotent H2 and MySQL schema/index initialization and `[SimpPay-Audit]` audit logs
 - **Flexible Milestones & Rewards:** Personal & server-wide cumulative milestones by all-time / daily / weekly / monthly / yearly periods with BossBar progress, plus first-charge rewards
-- **Cross-Platform UI:** Paper / Folia support + Bedrock / GeyserMC forms via Floodgate
+- **Cross-Platform UI:** Paper / Purpur / Folia support + Bedrock / GeyserMC forms via Floodgate
 - **Recharge History & Leaderboards:** In-game history menus and PlaceholderAPI integration
 
 ---
@@ -29,7 +34,7 @@ Automated VietQR bank transfer and prepaid mobile card recharge plugin for Vietn
 ## Installation
 
 1. **Requirements:**
-   - Java **21+** and Paper / Purpur / Folia (`1.13 – 1.21.4`)
+   - **Minecraft `1.21.0 – 1.21.11`** (Java 21+) or **Minecraft `26.1 – 26.4+`** (Java 25+) running Paper / Purpur / Folia
    - [PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
    - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
    - *(Optional, for Bedrock forms)* [Floodgate](https://geysermc.org/download?project=floodgate)

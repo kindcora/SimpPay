@@ -1,8 +1,5 @@
 package org.simpmc.simppay.commands.sub.admin;
 
-import dev.jorel.commandapi.CommandAPICommand;
-import dev.jorel.commandapi.arguments.StringArgument;
-import dev.jorel.commandapi.executors.CommandArguments;
 import org.bukkit.command.CommandSender;
 import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.config.types.MessageConfig;
@@ -10,19 +7,9 @@ import org.simpmc.simppay.database.entities.SPPlayer;
 import org.simpmc.simppay.util.MessageUtil;
 
 public class DeletePlayerCommand {
-    public static CommandAPICommand commandCreate() {
-        return new CommandAPICommand("deleteplayer")
-                .withPermission("simppay.admin.deleteplayer")
-                .withArguments(
-                        new StringArgument("player")
-                )
-                .executes(DeletePlayerCommand::execute);
-    }
 
-    public static void execute(CommandSender sender, CommandArguments args) {
+    public static void execute(CommandSender sender, String playerTarget) {
         SPPlugin plugin = SPPlugin.getInstance();
-
-        String playerTarget = (String) args.get("player");
         plugin.getFoliaLib().getScheduler().runAsync(task -> {
             SPPlayer targetPlayer = plugin.getDatabaseService().getPlayerService().findByName(playerTarget);
             if (targetPlayer == null) {

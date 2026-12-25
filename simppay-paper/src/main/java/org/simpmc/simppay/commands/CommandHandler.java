@@ -1,7 +1,8 @@
 package org.simpmc.simppay.commands;
 
-import dev.jorel.commandapi.CommandAPI;
-import dev.jorel.commandapi.CommandAPIBukkitConfig;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.PluginCommand;
+import org.bukkit.command.TabCompleter;
 import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.commands.root.BankingCommand;
 import org.simpmc.simppay.commands.root.NaptheCommand;
@@ -17,20 +18,30 @@ public class CommandHandler {
     }
 
     public void onLoad() {
-        CommandAPI.onLoad(new CommandAPIBukkitConfig(plugin).shouldHookPaperReload(true).silentLogs(true).usePluginNamespace());
+        // Pure Bukkit/Paper command registration requires no onLoad NMS hooks
     }
 
     public void onEnable() {
-        CommandAPI.onEnable();
-        new SimpPayAdminCommand();
-        new BankingCommand();
-        new NaptheNhanhCommand();
-        new NaptheCommand();
-        new ViewHistoryCommand();
+        register("simppayadmin", new SimpPayAdminCommand());
+        register("banking", new BankingCommand());
+        register("napthenhanh", new NaptheNhanhCommand());
+        register("napthe", new NaptheCommand());
+        register("lichsunapthe", new ViewHistoryCommand());
     }
 
     public void onDisable() {
-        CommandAPI.onDisable();
+        // No NMS cleanup needed
     }
 
+    private void register(String name, CommandExecutor executor) {
+        PluginCommand command = plugin.getCommand(name);
+        if (command == null) {
+            plugin.getLogger().warning("Command '/" + name + "' is not declared in plugin.yml!");
+            return;
+        }
+        command.setExecutor(executor);
+        if (executor instanceof TabCompleter tabCompleter) {
+            command.setTabCompleter(tabCompleter);
+        }
+    }
 }
