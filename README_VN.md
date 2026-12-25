@@ -1,99 +1,138 @@
-Simp Pay [![Discord](https://img.shields.io/discord/1353293624238145626.svg?label=&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.typicalsmc.me/discord) ![Supported server version](https://img.shields.io/badge/minecraft-1.13%20--_1.21.4-green)
-===========
-Ngôn ngữ: **[Vietnamese](README_VN.md)**, [English](README.md)
+# SimpPay [![Discord](https://img.shields.io/discord/1353293624238145626.svg?label=&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.typicalsmc.me/discord) ![Supported server version](https://img.shields.io/badge/minecraft-1.13%20--_1.21.4-green) ![Java 21](https://img.shields.io/badge/java-21-orange)
 
-Giải pháp thanh toán QR và thẻ cào tự động cho Server Minecraft Việt Nam
+Ngôn ngữ: **[Tiếng Việt](README_VN.md)** | [English](README.md)
 
-**Các loại cổng nạp đang hỗ trợ:** [thesieutoc](https://thesieutoc.net/), [payos](https://payos.vn/)
+Giải pháp thanh toán chuyển khoản VietQR và nạp thẻ cào tự động dành cho Server Minecraft Việt Nam (hỗ trợ Paper / Purpur / Folia).
+
+- **Cổng thanh toán hỗ trợ:** [PayOS](https://payos.vn/) (chuyển khoản VietQR), [TheSieuToc](https://thesieutoc.net/) (thẻ cào)
+- **Tải bản build mới nhất:** [GitHub Releases](https://github.com/kindcora/SimpPay/releases)
 
 ![Bstats](https://bstats.org/signatures/bukkit/SimpPay.svg)
 
-Tính năng hiện có
-===========
+---
 
-- Nạp thẻ tự động
-- Gần như tất cả đều có thể tùy chỉnh qua config
-- Phần thưởng theo mốc nạp
-- Lệnh nạp nhanh với auto-complete
-- Mốc nạp theo ngày/tuần/tháng/năm
-- Giao diện dành cho Bedrock / GeyserMC
-- Xem lại lịch sử nạp của người chơi
+## Tính năng nổi bật
 
-Hướng dẫn sử dụng
-===========
+- **Tự động nạp thẻ cào (TheSieuToc) & chuyển khoản QR (PayOS)** hiển thị bản đồ QR trực tiếp trên tay kèm link thanh toán dự phòng
+- **Gia cố an toàn giao dịch tiền thật:**
+  - Khóa kết toán nguyên tử (single-settlement) & chặn idempotency chống cộng trùng xu, chạy trùng lệnh hoặc ghi trùng DB
+  - Xử lý an toàn trường hợp bấm `/bank cancel` ngay sau khi đã chuyển khoản (`PAID`): tự đối chiếu PayOS và cộng xu thay vì hủy mất tiền
+  - Giữ polling ổn định khi gặp lỗi mạng/HTTP tạm thời (`429`, `5xx`, `UNDERPAID`) hoặc khi người chơi thoát game đột ngột
+  - Tính xu chính xác bằng `BigDecimal` (tránh sai số làm tròn dấu phẩy động)
+  - Khởi tạo bảng & index an toàn khi restart trên cả **H2** lẫn **MySQL**, kèm log đối soát `[SimpPay-Audit]`
+- **Mốc nạp & thưởng nạp lần đầu:** Mốc nạp cá nhân và toàn server theo toàn thời gian / ngày / tuần / tháng / năm có BossBar theo dõi tiến độ
+- **Hỗ trợ đa nền tảng:** Paper / Folia và giao diện Form cho người chơi Bedrock / GeyserMC qua Floodgate
+- **Lịch sử nạp & Bảng xếp hạng:** Menu xem lịch sử nạp và đầy đủ PlaceholderAPI
 
-**Cài đặt plugin:**
+---
 
-- Plugin cần
-  có [PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
-  và [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) để hoạt động
-- Tải plugin [tại đây](https://github.com/SimpMC-Studio/SimpPay/releases/), và để vào thư mục `plugins`
-- Cần cài thêm floodgate để sử dụng giao diện nạp thẻ cho người chơi Bedrock, tải tại [đây](https://geysermc.org/download?project=floodgate)
+## Hướng dẫn cài đặt
 
-**Danh sách lệnh:**
+1. **Yêu cầu:**
+   - Java **21+** và máy chủ Paper / Purpur / Folia (`1.13 – 1.21.4`)
+   - [PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
+   - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
+   - *(Tùy chọn, cho Bedrock)* [Floodgate](https://geysermc.org/download?project=floodgate)
+2. Tải file `SimpPay-Paper-<version>.jar` tại [Releases](https://github.com/kindcora/SimpPay/releases) và bỏ vào thư mục `plugins/`.
+3. Khởi động server lần đầu để sinh file cấu hình tại `plugins/SimpPay/`, điền API Key PayOS / TheSieuToc và cấu hình database, sau đó chạy `/simppayadmin reload` (hoặc restart server).
 
-| Lệnh                        | Chức năng                               | Permission                |
-|-----------------------------|-----------------------------------------|---------------------------|
-| /napthe                     | Mở menu nạp thẻ                         | simppay.napthe            |
-| /simppayadmin lichsu        | Xem lịch sử nạp toàn server             | simppay.admin.viewhistory |
-| /simppayadmin lichsu <name> | Xem lịch sử nạp của người chơi chỉ định | simppay.admin.viewhistory |
-| /lichsunapthe               | Xem lịch sử nạp                         | simppay.lichsunapthe      |
-| /bank <số tiền>             | Nạp ngân hàng qua mã QR                 | simppay.banking           |
+> **Lưu ý vận hành thực tế:** Hãy bật `debug: true` và test trước một giao dịch nhỏ (ví dụ `10.000đ`) trước khi mở chính thức. Luôn sao lưu đồng bộ file `plugins/SimpPay/last_id.txt` cùng database để tránh lỗi trùng `orderCode` (`231`) trên PayOS.
 
-**Placeholder:**
+---
 
-Placeholder có thể sử dụng để hiển thị top nạp bằng cách sử
-dụng [ajLeaderboards](https://www.spigotmc.org/resources/ajleaderboards.85548/) hoặc [topper](https://www.spigotmc.org/resources/topper.101325/)
+## Danh sách lệnh & Quyền
 
-| Placeholder                      | Chức năng                                          | Ghi chú |
-|----------------------------------|----------------------------------------------------|---------|
-| %simppay_total%                  | Trả về tổng nạp của người chơi đó                  |         |
-| %simppay_total_formatted%        | Trả về số tiền nạp của người chơi đó dạng xxx.xxxđ |         |
-| %simppay_server_total%           | Trả về tổng nạp toàn server                        |         |
-| %simppay_server_total_formatted% | Trả về số tiền nạp toàn server dạng xxx.xxxđ       |         |
-| %simppay_bank_total_formatted%   | Trả về số tiền nạp ngân hàng dạng xxx.xxxđ         |         |
-| %simppay_card_total_formatted%   | Trả về số tiền nạp thẻ dạng xxx.xxxđ               |         |
+### Lệnh người chơi
 
-**Config plugin:**
+| Lệnh | Chức năng | Permission | Mặc định |
+|---|---|---|---|
+| `/napthe` | Mở menu nạp thẻ (hoặc Form trên Bedrock) | `simppay.napthe` | `true` |
+| `/napthenhanh <serial> <pin> <mệnh giá> <nhà mạng>` | Nạp thẻ nhanh có tự động gợi ý | `simppay.napthenhanh` | `true` |
+| `/bank <số tiền>` (`/banking <số tiền>`) | Tạo phiên chuyển khoản VietQR qua PayOS | `simppay.banking` | `true` |
+| `/bank cancel` | Hủy phiên chuyển khoản ngân hàng đang chờ | `simppay.banking` | `true` |
+| `/lichsunapthe` | Xem lịch sử nạp của bản thân | `simppay.lichsunapthe` | `true` |
 
-Cấu trúc thư mục `./plugins/SimpPay` như sau
+### Lệnh quản trị
 
+| Lệnh | Chức năng | Permission | Mặc định |
+|---|---|---|---|
+| `/simppayadmin reload` | Tải lại toàn bộ cấu hình và mốc nạp | `simppay.admin.reload` | `op` |
+| `/simppayadmin viewhistory` (`/simppayadmin lichsu`) | Xem lịch sử nạp toàn server | `simppay.admin.viewhistory` | `op` |
+| `/simppayadmin viewhistory <tên>` | Xem lịch sử nạp của người chơi chỉ định | `simppay.admin.viewhistory` | `op` |
+| `/simppayadmin deleteplayer <tên>` | Xóa lịch sử nạp của người chơi và tải lại mốc nạp | `simppay.admin.deleteplayer` | `op` |
+| `/simppayadmin reloadservermilestone` | Tải lại mốc nạp toàn server & BossBar | `simppay.admin.reloadservermilestone` | `op` |
+| `/simppayadmin reloadplayermilestone <tên>` | Tải lại mốc nạp của một người chơi | `simppay.admin.reloadplayermilestone` | `op` |
+| `/simppayadmin fakebank <số tiền>` | Giả lập sự kiện nạp chuyển khoản thành công (test) | `simppay.admin.fakebank` | `op` |
+| `/simppayadmin fakecard <wrongPrice>` | Giả lập sự kiện nạp thẻ thành công (test) | `simppay.admin.fakecard` | `op` |
+
+---
+
+## Placeholder
+
+Có thể dùng để tạo bảng xếp hạng top nạp với [ajLeaderboards](https://www.spigotmc.org/resources/ajleaderboards.85548/) hoặc [Topper](https://www.spigotmc.org/resources/topper.101325/). Mọi placeholder dưới đây đều có phiên bản `_formatted` có dấu phân cách hàng nghìn.
+
+| Placeholder | Chức năng |
+|---|---|
+| `%simppay_total%` / `%simppay_total_formatted%` | Tổng nạp mọi thời điểm của người chơi |
+| `%simppay_daily_total%` / `_formatted` | Tổng nạp hôm nay của người chơi |
+| `%simppay_weekly_total%` / `_formatted` | Tổng nạp tuần này của người chơi |
+| `%simppay_monthly_total%` / `_formatted` | Tổng nạp tháng này của người chơi |
+| `%simppay_yearly_total%` / `_formatted` | Tổng nạp năm nay của người chơi |
+| `%simppay_server_total%` / `_formatted` | Tổng nạp mọi thời điểm của toàn server |
+| `%simppay_server_daily_total%` / `_formatted` | Tổng nạp hôm nay của toàn server |
+| `%simppay_server_weekly_total%` / `_formatted` | Tổng nạp tuần này của toàn server |
+| `%simppay_server_monthly_total%` / `_formatted` | Tổng nạp tháng này của toàn server |
+| `%simppay_server_yearly_total%` / `_formatted` | Tổng nạp năm nay của toàn server |
+| `%simppay_bank_total%` / `_formatted` | Tổng nạp qua chuyển khoản ngân hàng toàn server |
+| `%simppay_card_total%` / `_formatted` | Tổng nạp qua thẻ cào toàn server |
+
+---
+
+## Cấu trúc thư mục Config
+
+```text
+plugins/SimpPay/
+├── coins-config.yml
+├── database-config.yml
+├── last_id.txt
+├── main-config.yml
+├── message-config.yml
+├── moc-nap-config.yml
+├── moc-nap-server-config.yml
+├── naplandau-config.yml
+├── banking/
+│   ├── banking-config.yml
+│   └── payos/
+│       └── payos-config.yml
+├── card/
+│   ├── card-config.yml
+│   └── thesieutoc/
+│       └── thesieutoc-config.yml
+└── menus/
+    ├── card-list-menu-config.yml
+    ├── card-pin-menu-config.yml
+    ├── card-price-menu-config.yml
+    ├── card-serial-menu-config.yml
+    ├── payment-history-menu-config.yml
+    └── server-payment-history-menu-config.yml
 ```
-SimpPay
-│   coins-config.yml 
-│   database-config.yml
-│   last_id.txt
-│   main-config.yml
-│   message-config.yml
-│   moc-nap-config.yml
-│   moc-nap-server-config.yml
-│   naplandau-config.yml
-│
-├───banking
-│   │   banking-config.yml
-│   │
-│   └───payos
-│           payos-config.yml
-│
-├───card
-│   │   card-config.yml
-│   │
-│   └───thesieutoc
-│           thesieutoc-config.yml
-│
-└───menus
-        card-list-menu-config.yml
-        card-pin-menu-config.yml
-        card-price-menu-config.yml
-        card-serial-menu-config.yml
-        payment-history-menu-config.yml
-        server-payment-history-menu-config.yml
+
+- Tùy chỉnh giao diện menu trong thư mục `menus/`
+- Điền API Key cổng thanh toán tại `banking/payos/payos-config.yml` và `card/thesieutoc/thesieutoc-config.yml`
+- Cài đặt chung nằm ở `main-config.yml`, thông báo & âm thanh nằm ở `message-config.yml`
+- Tỷ lệ quy đổi xu & khuyến mãi nằm ở `coins-config.yml`
+- Mốc nạp tích lũy nằm ở `moc-nap-config.yml`, `moc-nap-server-config.yml` và thưởng nạp lần đầu tại `naplandau-config.yml`
+
+---
+
+## Tự build từ mã nguồn
+
+Yêu cầu **JDK 21**:
+
+```bash
+./gradlew clean check build
 ```
 
-- Bạn có thể config giao diện tại các file trong thư mục `menus`
-- Để thêm API Key cho các dịch vụ tương ứng, hãy thêm tại các file trong thư mục `banking` và `card`
-- Cài đặt chung của plugin được đặt tại `config.yml`, các message đặt tại `messages.yml`
-- Cài đặt mốc nạp tích luỹ tại `moc-nap-config.yml` và `moc-nap-server-config.yml`
-- Cài đặt lệnh nạp lần đầu tại `naplandau-config.yml`
+File plugin đóng gói hoàn chỉnh sẽ được xuất tại `build/libs/SimpPay-Paper-<version>.jar`.
 
 [![Powered by DartNode](https://dartnode.com/branding/DN-Open-Source-sm.png)](https://dartnode.com "Powered by DartNode - Free VPS for Open Source")

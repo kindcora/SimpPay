@@ -1,97 +1,138 @@
-Simp Pay [![Discord](https://img.shields.io/discord/1353293624238145626.svg?label=&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.typicalsmc.me/discord) ![Supported server version](https://img.shields.io/badge/minecraft-1.13%20--_1.21.4-green)
-===========
-Language: [Vietnamese](README_VN.md), **[English](README.md)** <br><br>
-Automated QR payment and prepaid mobile card recharge solution for Vietnamese Minecraft Servers <br> <br>
-**Supported payment gateways:** [thesieutoc](https://thesieutoc.net/), [payos](https://payos.vn/)
+# SimpPay [![Discord](https://img.shields.io/discord/1353293624238145626.svg?label=&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.typicalsmc.me/discord) ![Supported server version](https://img.shields.io/badge/minecraft-1.13%20--_1.21.4-green) ![Java 21](https://img.shields.io/badge/java-21-orange)
+
+Language: [Vietnamese](README_VN.md) | **[English](README.md)**
+
+Automated VietQR bank transfer and prepaid mobile card recharge plugin for Vietnamese Minecraft servers (Paper / Purpur / Folia).
+
+- **Supported payment gateways:** [PayOS](https://payos.vn/) (VietQR banking), [TheSieuToc](https://thesieutoc.net/) (prepaid scratch cards)
+- **Download latest release:** [GitHub Releases](https://github.com/kindcora/SimpPay/releases)
 
 ![Bstats](https://bstats.org/signatures/bukkit/SimpPay.svg)
 
-Current Features
-===========
+---
 
-- Automatic card recharge
-- Almost everything can be customized via config
-- Rewards based on recharge milestones
-- Quick recharge commands with auto-complete
-- Recharge milestones by day/week/month/year
-- Interface for Bedrock / GeyserMC
-- View player recharge history
+## Features
 
-Usage Guide
-===========
+- **Automated Banking (PayOS VietQR)** & **Scratch Card Recharge (TheSieuToc)** with QR map display and clickable checkout link
+- **Real-Money Transaction Hardening:**
+  - Atomic single-settlement claiming & idempotency guards to prevent double-crediting coins, commands, or DB rows
+  - Safe `/bank cancel` vs. `PAID` reconciliation (if a player paid right before cancelling, coins are credited instead of lost)
+  - Resilient polling across transient HTTP `429` / `5xx` / `UNDERPAID` gateway responses and brief player disconnects
+  - Exact `BigDecimal` coin calculation (eliminates floating-point truncation)
+  - Idempotent H2 and MySQL schema/index initialization and `[SimpPay-Audit]` audit logs
+- **Flexible Milestones & Rewards:** Personal & server-wide cumulative milestones by all-time / daily / weekly / monthly / yearly periods with BossBar progress, plus first-charge rewards
+- **Cross-Platform UI:** Paper / Folia support + Bedrock / GeyserMC forms via Floodgate
+- **Recharge History & Leaderboards:** In-game history menus and PlaceholderAPI integration
 
-**Plugin Installation:**
+---
 
-- The plugin requires
-  [PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
-  and [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) to function
-- Download the plugin [here](https://github.com/SimpMC-Studio/SimpPay/releases/), and place it in the `plugins` folder
-- You need to install floodgate to use the card recharge interface for Bedrock players, download it [here](https://geysermc.org/download?project=floodgate)
+## Installation
 
-**Command List:**
+1. **Requirements:**
+   - Java **21+** and Paper / Purpur / Folia (`1.13 – 1.21.4`)
+   - [PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
+   - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
+   - *(Optional, for Bedrock forms)* [Floodgate](https://geysermc.org/download?project=floodgate)
+2. Download `SimpPay-Paper-<version>.jar` from [Releases](https://github.com/kindcora/SimpPay/releases) and drop it into your server's `plugins/` folder.
+3. Start the server once to generate configuration files under `plugins/SimpPay/`, configure your PayOS / TheSieuToc API keys and database settings, then run `/simppayadmin reload` (or restart).
 
-| Command                     | Function                                | Permission                |
-|-----------------------------|-----------------------------------------|---------------------------|
-| /napthe                     | Open recharge card menu                 | simppay.napthe            |
-| /simppayadmin lichsu        | View server-wide recharge history       | simppay.admin.viewhistory |
-| /simppayadmin lichsu <name> | View recharge history of specific player| simppay.admin.viewhistory |
-| /lichsunapthe               | View recharge history                   | simppay.lichsunapthe      |
-| /bank <amount>              | Bank deposit via QR code                | simppay.banking           |
+> **Production Safety Tip:** Always test with a small amount (e.g., 10,000 VND) with `debug: true` first, and back up `plugins/SimpPay/last_id.txt` together with your database to prevent PayOS `orderCode` collisions.
 
-**Placeholders:**
+---
 
-Placeholders can be used to display top rechargers using
-[ajLeaderboards](https://www.spigotmc.org/resources/ajleaderboards.85548/) or [topper](https://www.spigotmc.org/resources/topper.101325/)
+## Commands & Permissions
 
-| Placeholder                      | Function                                             | Notes |
-|----------------------------------|------------------------------------------------------|-------|
-| %simppay_total%                  | Returns total recharge of that player                |       |
-| %simppay_total_formatted%        | Returns player's recharge amount in xxx.xxxđ format  |       |
-| %simppay_server_total%           | Returns total server recharge                        |       |
-| %simppay_server_total_formatted% | Returns server recharge amount in xxx.xxxđ format    |       |
-| %simppay_bank_total_formatted%   | Returns bank recharge amount in xxx.xxxđ format      |       |
-| %simppay_card_total_formatted%   | Returns card recharge amount in xxx.xxxđ format      |       |
+### Player Commands
 
-**Plugin Configuration:**
+| Command | Description | Permission | Default |
+|---|---|---|---|
+| `/napthe` | Open card recharge GUI (or Bedrock form) | `simppay.napthe` | `true` |
+| `/napthenhanh <serial> <pin> <amount> <telco>` | Quick card recharge with tab-completion | `simppay.napthenhanh` | `true` |
+| `/bank <amount>` (`/banking <amount>`) | Create a PayOS VietQR deposit session | `simppay.banking` | `true` |
+| `/bank cancel` | Cancel your active PayOS banking session | `simppay.banking` | `true` |
+| `/lichsunapthe` | View your personal recharge history | `simppay.lichsunapthe` | `true` |
 
-The directory structure of `./plugins/SimpPay` is as follows
+### Admin Commands
 
+| Command | Description | Permission | Default |
+|---|---|---|---|
+| `/simppayadmin reload` | Reload plugin configs and milestones | `simppay.admin.reload` | `op` |
+| `/simppayadmin viewhistory` (`/simppayadmin lichsu`) | View server-wide recharge history | `simppay.admin.viewhistory` | `op` |
+| `/simppayadmin viewhistory <player>` | View recharge history of a specific player | `simppay.admin.viewhistory` | `op` |
+| `/simppayadmin deleteplayer <player>` | Reset a player's payment log and reload milestones | `simppay.admin.deleteplayer` | `op` |
+| `/simppayadmin reloadservermilestone` | Reload server milestones and bossbars | `simppay.admin.reloadservermilestone` | `op` |
+| `/simppayadmin reloadplayermilestone <player>` | Reload a player's personal milestones | `simppay.admin.reloadplayermilestone` | `op` |
+| `/simppayadmin fakebank <amount>` | Trigger a simulated banking success event (testing) | `simppay.admin.fakebank` | `op` |
+| `/simppayadmin fakecard <wrongPrice>` | Trigger a simulated card success event (testing) | `simppay.admin.fakecard` | `op` |
+
+---
+
+## Placeholders
+
+Compatible with leaderboard plugins such as [ajLeaderboards](https://www.spigotmc.org/resources/ajleaderboards.85548/) or [Topper](https://www.spigotmc.org/resources/topper.101325/). Every placeholder below also has a `_formatted` variant (e.g., `%simppay_total_formatted%`) with thousands separators.
+
+| Placeholder | Description |
+|---|---|
+| `%simppay_total%` / `%simppay_total_formatted%` | Player's all-time total recharge |
+| `%simppay_daily_total%` / `_formatted` | Player's daily total recharge |
+| `%simppay_weekly_total%` / `_formatted` | Player's weekly total recharge |
+| `%simppay_monthly_total%` / `_formatted` | Player's monthly total recharge |
+| `%simppay_yearly_total%` / `_formatted` | Player's yearly total recharge |
+| `%simppay_server_total%` / `_formatted` | Server-wide all-time total recharge |
+| `%simppay_server_daily_total%` / `_formatted` | Server-wide daily total recharge |
+| `%simppay_server_weekly_total%` / `_formatted` | Server-wide weekly total recharge |
+| `%simppay_server_monthly_total%` / `_formatted` | Server-wide monthly total recharge |
+| `%simppay_server_yearly_total%` / `_formatted` | Server-wide yearly total recharge |
+| `%simppay_bank_total%` / `_formatted` | Server-wide total via banking |
+| `%simppay_card_total%` / `_formatted` | Server-wide total via scratch cards |
+
+---
+
+## Configuration Structure
+
+```text
+plugins/SimpPay/
+├── coins-config.yml
+├── database-config.yml
+├── last_id.txt
+├── main-config.yml
+├── message-config.yml
+├── moc-nap-config.yml
+├── moc-nap-server-config.yml
+├── naplandau-config.yml
+├── banking/
+│   ├── banking-config.yml
+│   └── payos/
+│       └── payos-config.yml
+├── card/
+│   ├── card-config.yml
+│   └── thesieutoc/
+│       └── thesieutoc-config.yml
+└── menus/
+    ├── card-list-menu-config.yml
+    ├── card-pin-menu-config.yml
+    ├── card-price-menu-config.yml
+    ├── card-serial-menu-config.yml
+    ├── payment-history-menu-config.yml
+    └── server-payment-history-menu-config.yml
 ```
-SimpPay
-│   coins-config.yml 
-│   database-config.yml
-│   last_id.txt
-│   main-config.yml
-│   message-config.yml
-│   moc-nap-config.yml
-│   moc-nap-server-config.yml
-│   naplandau-config.yml
-│
-├───banking
-│   │   banking-config.yml
-│   │
-│   └───payos
-│           payos-config.yml
-│
-├───card
-│   │   card-config.yml
-│   │
-│   └───thesieutoc
-│           thesieutoc-config.yml
-│
-└───menus
-        card-list-menu-config.yml
-        card-pin-menu-config.yml
-        card-price-menu-config.yml
-        card-serial-menu-config.yml
-        payment-history-menu-config.yml
-        server-payment-history-menu-config.yml
+
+- Customize GUI layouts in `menus/`
+- Configure gateway credentials in `banking/payos/payos-config.yml` and `card/thesieutoc/thesieutoc-config.yml`
+- General settings live in `main-config.yml`; messages & sounds live in `message-config.yml`
+- Configure conversion rates & promotions in `coins-config.yml`
+- Configure personal/server milestones in `moc-nap-config.yml`, `moc-nap-server-config.yml`, and first-charge rewards in `naplandau-config.yml`
+
+---
+
+## Building from Source
+
+Requires **JDK 21**:
+
+```bash
+./gradlew clean check build
 ```
 
-- You can configure the interface in the files within the `menus` directory
-- To add API Keys for corresponding services, add them in the files within the `banking` and `card` directories
-- General plugin settings are in `main-config.yml`, messages are in `message-config.yml`
-- Configure cumulative recharge milestones in `moc-nap-config.yml` and `moc-nap-server-config.yml`
-- Configure first-time recharge commands in `naplandau-config.yml`
+The shaded plugin JAR is output to `build/libs/SimpPay-Paper-<version>.jar`.
 
 [![Powered by DartNode](https://dartnode.com/branding/DN-Open-Source-sm.png)](https://dartnode.com "Powered by DartNode - Free VPS for Open Source")
