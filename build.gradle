@@ -20,6 +20,8 @@ version = '1.2.3-BETA'
 
 subprojects {
     apply plugin: 'java-library'
+    group = rootProject.group
+    version = rootProject.version
 
     repositories {
         mavenCentral()
