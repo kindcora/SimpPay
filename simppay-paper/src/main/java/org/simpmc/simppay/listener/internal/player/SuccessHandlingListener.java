@@ -138,6 +138,25 @@ public class SuccessHandlingListener implements Listener {
                 + ", amount=" + event.getAmount()
                 + ", coins=" + coinsToGive
                 + ", refID=" + refID);
+        if (plugin.getDiscordWebhookService() != null) {
+            OfflinePlayer p = Bukkit.getPlayer(playerUUID);
+            if (p == null) {
+                p = Bukkit.getOfflinePlayer(playerUUID);
+            }
+            String provider = event.getPaymentType() == PaymentType.BANKING
+                    ? String.valueOf(org.simpmc.simppay.service.PaymentService.getBankAPI())
+                    : String.valueOf(org.simpmc.simppay.service.PaymentService.getCardAPI());
+            plugin.getDiscordWebhookService().sendPaymentSuccess(
+                    p.getName(),
+                    playerUUID.toString(),
+                    event.getPaymentType(),
+                    provider,
+                    event.getAmount(),
+                    coinsToGive,
+                    refID,
+                    event.isWrongPrice()
+            );
+        }
         plugin.getFoliaLib().getScheduler().runAsync(task -> {
             try {
                 // TODO: Might need change to sync because some plugin will not support running async, for example: CoinsEngine
@@ -147,6 +166,13 @@ public class SuccessHandlingListener implements Listener {
                         + ", player=" + playerUUID
                         + ", coins=" + coinsToGive
                         + ", refID=" + refID + ": " + e.getMessage());
+                if (plugin.getDiscordWebhookService() != null) {
+                    plugin.getDiscordWebhookService().sendAuditError(
+                            "Lỗi cộng xu PlayerPoints",
+                            "Payment: `" + paymentID + "`\nPlayer: `" + playerUUID + "`\nXu cần cộng: **"
+                                    + coinsToGive + "**\nRefID: `" + refID + "`\nLỗi: `" + e.getMessage() + "`"
+                    );
+                }
                 e.printStackTrace();
             }
         });

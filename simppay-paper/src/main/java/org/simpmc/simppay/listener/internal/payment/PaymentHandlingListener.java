@@ -86,12 +86,16 @@ public class PaymentHandlingListener implements Listener {
             try {
                 if (System.currentTimeMillis() > deadlineMillis) {
                     if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
-                        plugin.getLogger().severe("[SimpPay-Audit] Polling deadline exceeded for payment " + paymentID
+                        String msg = "Polling deadline exceeded for payment " + paymentID
                                 + " (type=" + event.getPaymentType()
                                 + ", player=" + event.getPlayerUUID()
                                 + ", refID=" + event.getPaymentDetail().getRefID()
                                 + ", amount=" + event.getAmount()
-                                + "). Stopping poller; verify on gateway dashboard if customer reports payment.");
+                                + "). Stopping poller; verify on gateway dashboard if customer reports payment.";
+                        plugin.getLogger().severe("[SimpPay-Audit] " + msg);
+                        if (plugin.getDiscordWebhookService() != null) {
+                            plugin.getDiscordWebhookService().sendAuditError("Quá thời hạn kiểm tra giao dịch", msg);
+                        }
                         callEventSync(new PaymentFailedEvent(event.getPayment()));
                     }
                     finishPolling(plugin, paymentID, task);

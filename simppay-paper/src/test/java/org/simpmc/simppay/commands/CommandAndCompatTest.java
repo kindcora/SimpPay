@@ -13,17 +13,21 @@ import static org.junit.jupiter.api.Assertions.*;
 class CommandAndCompatTest {
 
     @Test
-    void bankingTabCompleteSuggestsCancelAndAmounts() {
+    void bankingTabCompleteSuggestsGuiModesCancelAndAmounts() {
         List<String> all = BankingCommand.suggest(new String[]{""});
+        assertTrue(all.contains("menu"));
+        assertTrue(all.contains("dialog"));
         assertTrue(all.contains("cancel"));
         assertTrue(all.contains("50000"));
         assertTrue(all.contains("100000"));
 
         assertEquals(List.of("cancel"), BankingCommand.suggest(new String[]{"ca"}));
+        assertEquals(List.of("dialog"), BankingCommand.suggest(new String[]{"di"}));
+        assertEquals(List.of("menu"), BankingCommand.suggest(new String[]{"me"}));
         assertTrue(BankingCommand.suggest(new String[]{"50000", ""}).isEmpty());
 
         List<String> custom = BankingCommand.suggest(new String[]{""}, List.of(25000L, 150000L));
-        assertEquals(List.of("cancel", "25000", "150000"), custom);
+        assertEquals(List.of("menu", "dialog", "cancel", "25000", "150000"), custom);
     }
 
     @Test

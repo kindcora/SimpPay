@@ -15,6 +15,7 @@ import org.simpmc.simppay.config.types.*;
 import org.simpmc.simppay.config.types.banking.PayosConfig;
 import org.simpmc.simppay.config.types.banking.SepayConfig;
 import org.simpmc.simppay.config.types.card.ThesieutocConfig;
+import org.simpmc.simppay.config.types.menu.BankMenuConfig;
 import org.simpmc.simppay.config.types.menu.PaymentHistoryMenuConfig;
 import org.simpmc.simppay.config.types.menu.ServerPaymentHistoryMenuConfig;
 import org.simpmc.simppay.config.types.menu.card.CardListMenuConfig;
@@ -41,6 +42,7 @@ public class ConfigManager {
             PayosConfig.class,
             SepayConfig.class,
             ThesieutocConfig.class,
+            BankMenuConfig.class,
             CardPinMenuConfig.class,
             CardSerialMenuConfig.class,
             CardListMenuConfig.class,
@@ -50,6 +52,7 @@ public class ConfigManager {
             CardConfig.class,
             CoinsConfig.class,
             DatabaseConfig.class,
+            DiscordConfig.class,
             MainConfig.class,
             MessageConfig.class,
             ServerPaymentHistoryMenuConfig.class,

@@ -45,6 +45,15 @@ public class DisplayItem implements Cloneable {
         return this;
     }
 
+    public DisplayItem replaceInLores(String placeholder, String replacement) {
+        if (lores != null && replacement != null) {
+            lores = lores.stream()
+                    .map(line -> line != null ? line.replace(placeholder, replacement) : "")
+                    .toList();
+        }
+        return this;
+    }
+
 
     public ItemStack getItemStack(Player player) {
         Material safeMaterial = material != null ? material : Material.STONE;

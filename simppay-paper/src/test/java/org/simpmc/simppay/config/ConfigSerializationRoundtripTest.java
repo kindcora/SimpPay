@@ -14,6 +14,8 @@ import org.simpmc.simppay.config.types.*;
 import org.simpmc.simppay.config.types.banking.PayosConfig;
 import org.simpmc.simppay.config.types.banking.SepayConfig;
 import org.simpmc.simppay.config.types.card.ThesieutocConfig;
+import org.simpmc.simppay.config.types.menu.BankMenuConfig;
+import org.simpmc.simppay.data.GuiType;
 import org.simpmc.simppay.data.PaymentStatus;
 import org.simpmc.simppay.data.card.CardPrice;
 import org.simpmc.simppay.handler.data.BankAPI;
@@ -38,10 +40,12 @@ class ConfigSerializationRoundtripTest {
                 PayosConfig.class,
                 SepayConfig.class,
                 ThesieutocConfig.class,
+                BankMenuConfig.class,
                 BankingConfig.class,
                 CardConfig.class,
                 CoinsConfig.class,
                 DatabaseConfig.class,
+                DiscordConfig.class,
                 MainConfig.class,
                 MessageConfig.class,
                 MocNapConfig.class,
@@ -56,7 +60,7 @@ class ConfigSerializationRoundtripTest {
             assertTrue(Files.exists(yamlPath), "Config file not written: " + yamlPath);
         }
 
-        // Verify deserialized MessageConfig, CardConfig, BankingConfig, SepayConfig, DatabaseConfig, CoinsConfig
+        // Verify deserialized MessageConfig, CardConfig, BankingConfig, SepayConfig, DatabaseConfig, DiscordConfig, MainConfig, CoinsConfig
         MessageConfig msg = roundtrip(MessageConfig.class, tempDir.resolve("MessageConfig.yml"), props);
         assertNotNull(msg.soundEffect.get(PaymentStatus.SUCCESS));
         assertNotNull(msg.soundEffect.get(PaymentStatus.SUCCESS).toSound());
@@ -77,6 +81,18 @@ class ConfigSerializationRoundtripTest {
 
         DatabaseConfig db = roundtrip(DatabaseConfig.class, tempDir.resolve("DatabaseConfig.yml"), props);
         assertTrue(db.getMysqlParams().contains("allowPublicKeyRetrieval=true"));
+
+        DiscordConfig discord = roundtrip(DiscordConfig.class, tempDir.resolve("DiscordConfig.yml"), props);
+        assertFalse(discord.enabled);
+        assertTrue(discord.notifySuccess);
+        assertTrue(discord.notifyAuditAlerts);
+
+        MainConfig main = roundtrip(MainConfig.class, tempDir.resolve("MainConfig.yml"), props);
+        assertEquals(GuiType.AUTO, main.guiType);
+
+        BankMenuConfig bankMenu = roundtrip(BankMenuConfig.class, tempDir.resolve("BankMenuConfig.yml"), props);
+        assertNotNull(bankMenu.amountItem);
+        assertNotNull(bankMenu.customAmountItem);
 
         CoinsConfig coins = roundtrip(CoinsConfig.class, tempDir.resolve("CoinsConfig.yml"), props);
         assertEquals(100L, coins.calculateCardCoins(CardPrice._100K));

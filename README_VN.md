@@ -31,22 +31,28 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
   - Giữ polling ổn định khi gặp lỗi mạng/HTTP tạm thời (`429`, `5xx`, `UNDERPAID`) hoặc khi người chơi thoát game đột ngột
   - Tính xu chính xác bằng `BigDecimal` (tránh sai số làm tròn dấu phẩy động)
   - Khởi tạo bảng & index an toàn khi restart trên cả **H2** lẫn **MySQL 8+** (`mysql-params`), kèm log đối soát `[SimpPay-Audit]`
+- **Hỗ trợ cả 2 loại GUI Minecraft + Form Bedrock (Dual-GUI):**
+  - Hỗ trợ song song **GUI Menu rương truyền thống** (`menus/bank-menu-config.yml` + các menu lịch sử/thẻ cào), **GUI Dialog mới của Minecraft** (chạy native trên Paper/Purpur/Folia `1.21.7+` & `26.x` cho client Java `1.21.6+`, tích hợp nút chọn mệnh giá + ô nhập số tiền trực tiếp, không phụ thuộc NMS), và **Form Floodgate cho Bedrock** (`BankForm`, `ViewHistoryForm`, `NaptheForm`)
+  - Tùy chỉnh chế độ mặc định trong `main-config.yml -> gui-type`: `AUTO` (tự động chọn đẹp nhất theo client), `MENU` (luôn mở Menu rương), `DIALOG` (ưu tiên Dialog mới, tự lùi về `MENU` nếu server/client bản cũ chưa hỗ trợ), hoặc `CHAT`
+  - Người chơi có thể chọn nhanh loại giao diện bất kỳ lúc nào qua `/bank menu`, `/bank dialog`, `/lichsunapthe [menu|dialog]`, `/napthe [menu|dialog]`
+- **Thông báo Discord Webhook & Cảnh báo sự cố tiền thật (`discord-config.yml`):**
+  - Gửi Embed biên lai nạp tiền thành công về Discord qua hàng đợi chạy nền bất đồng bộ (kiểm tra chặt domain HTTPS của Discord, tự retry khi gặp HTTP 429/5xx, không ảnh hưởng TPS)
+  - Hỗ trợ kênh `audit-webhook-url` riêng cho Admin nhận cảnh báo `[SimpPay-Audit]` (nạp thiếu/nạp dư, lỗi cộng xu `PlayerPoints`, sai API token SePay, quá hạn polling, tắt server khi còn đơn đang chờ)
 - **Mốc nạp & thưởng nạp lần đầu:** Mốc nạp cá nhân và toàn server theo toàn thời gian / ngày / tuần / tháng / năm có BossBar theo dõi tiến độ
-- **Hỗ trợ đa nền tảng:** Paper / Purpur / Folia và giao diện Form cho người chơi Bedrock / GeyserMC qua Floodgate
-- **Lịch sử nạp & Bảng xếp hạng:** Menu xem lịch sử nạp và đầy đủ PlaceholderAPI
+- **Lịch sử nạp & Bảng xếp hạng:** Menu/Dialog xem lịch sử nạp và đầy đủ PlaceholderAPI
 
 ---
 
 ## Hướng dẫn cài đặt
 
 1. **Yêu cầu:**
-   - **Minecraft `1.21.0 – 1.21.11`** (Java 21+) hoặc **Minecraft `26.1 – 26.4+`** (Java 25+) dùng Paper / Purpur / Folia
+   - **Minecraft `1.21.0 – 1.21.11`** (Java 21+) hoặc **Minecraft `26.1 – 26.4+`** (Java 25+) dùng Paper / Purpur / Folia *(GUI Dialog tự kích hoạt trên Paper/Folia `1.21.7+` & `26.x` với client Java `1.21.6+`)*
    - [PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
    - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
    - *(Tùy chọn, cho Bedrock)* [Floodgate](https://geysermc.org/download?project=floodgate)
 2. Tải file `SimpPay-Paper-<version>.jar` tại [Releases](https://github.com/kindcora/SimpPay/releases) và bỏ vào thư mục `plugins/`.
 3. Khởi động server lần đầu để sinh file cấu hình tại `plugins/SimpPay/`.
-4. Chọn cổng ngân hàng trong `banking/banking-config.yml` (`PAYOS` hoặc `SEPAY`), điền thông tin tương ứng tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`, rồi chạy `/simppayadmin reload`.
+4. Chọn cổng ngân hàng trong `banking/banking-config.yml` (`PAYOS` hoặc `SEPAY`), điền thông tin tương ứng tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`, tùy chỉnh `discord-config.yml` và `main-config.yml -> gui-type` nếu muốn, rồi chạy `/simppayadmin reload`.
 
 > **Lưu ý vận hành thực tế:** Hãy bật `debug: true` và test trước một giao dịch nhỏ (ví dụ `10.000đ`) trước khi mở chính thức. Luôn sao lưu đồng bộ file `plugins/SimpPay/last_id.txt` cùng database để tránh trùng mã đơn (`orderCode`).
 
@@ -58,10 +64,12 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 
 | Lệnh | Chức năng | Permission | Mặc định |
 |---|---|---|---|
-| `/bank <số tiền>` (`/banking <số tiền>`) | Tạo phiên chuyển khoản VietQR (PayOS / SePay) | `simppay.banking` | `true` |
+| `/bank` (`/banking`) | Mở giao diện nạp ngân hàng (`AUTO`: Dialog / Menu rương / Bedrock Form) | `simppay.banking` | `true` |
+| `/bank <số tiền>` | Tạo nhanh phiên chuyển khoản VietQR (PayOS / SePay) | `simppay.banking` | `true` |
+| `/bank menu` \| `/bank dialog` | Mở trực tiếp giao diện Menu rương hoặc giao diện Dialog mới | `simppay.banking` | `true` |
 | `/bank cancel` | Hủy phiên chuyển khoản ngân hàng đang chờ | `simppay.banking` | `true` |
-| `/lichsunapthe` | Xem lịch sử nạp của bản thân | `simppay.lichsunapthe` | `true` |
-| `/napthe` | Mở menu nạp thẻ (chỉ khi bật `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
+| `/lichsunapthe [menu\|dialog]` | Xem lịch sử nạp của bản thân (tự động hoặc chọn loại GUI) | `simppay.lichsunapthe` | `true` |
+| `/napthe [menu\|dialog]` | Mở giao diện nạp thẻ (chỉ khi bật `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
 | `/napthenhanh <serial> <pin> <mệnh giá> <nhà mạng>` | Nạp thẻ nhanh (chỉ khi bật `card-config.yml -> enabled: true`) | `simppay.napthenhanh` | `true` |
 
 ### Lệnh quản trị
@@ -106,6 +114,7 @@ Có thể dùng để tạo bảng xếp hạng top nạp với [ajLeaderboards]
 plugins/SimpPay/
 ├── coins-config.yml
 ├── database-config.yml
+├── discord-config.yml
 ├── last_id.txt
 ├── main-config.yml
 ├── message-config.yml
@@ -123,6 +132,7 @@ plugins/SimpPay/
 │   └── thesieutoc/
 │       └── thesieutoc-config.yml
 └── menus/
+    ├── bank-menu-config.yml
     ├── card-list-menu-config.yml
     ├── card-pin-menu-config.yml
     ├── card-price-menu-config.yml
@@ -131,6 +141,8 @@ plugins/SimpPay/
     └── server-payment-history-menu-config.yml
 ```
 
+- Chọn kiểu giao diện `gui-type: AUTO | MENU | DIALOG | CHAT` tại `main-config.yml` và tùy chỉnh mệnh giá menu rương tại `menus/bank-menu-config.yml`
+- Cấu hình thông báo giao dịch & cảnh báo `[SimpPay-Audit]` về Discord tại `discord-config.yml`
 - Chọn `bank-api: PAYOS` hoặc `bank-api: SEPAY` trong `banking/banking-config.yml`
 - Điền API Key tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`
 - Cấu hình tỷ lệ quy đổi xu, khuyến mãi & lệnh thưởng nạp bank (`bank-global-commands`, `bank-amount-commands`) tại `coins-config.yml`

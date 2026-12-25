@@ -75,6 +75,9 @@ public class PlayerPointsHandler implements CoinsHandler {
         SPPlugin plugin = SPPlugin.getInstance();
         if (plugin != null) {
             plugin.getLogger().severe("[SimpPay-Audit] " + message);
+            if (plugin.getDiscordWebhookService() != null) {
+                plugin.getDiscordWebhookService().sendAuditError("PlayerPoints thất bại", message);
+            }
         } else {
             System.err.println("[SimpPay-Audit] " + message);
         }

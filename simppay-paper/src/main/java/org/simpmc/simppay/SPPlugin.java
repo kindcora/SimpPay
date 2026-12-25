@@ -25,6 +25,7 @@ import org.simpmc.simppay.menu.ServerPaymentHistoryView;
 import org.simpmc.simppay.menu.card.CardListView;
 import org.simpmc.simppay.menu.card.CardPriceView;
 import org.simpmc.simppay.service.DatabaseService;
+import org.simpmc.simppay.service.DiscordWebhookService;
 import org.simpmc.simppay.service.MilestoneService;
 import org.simpmc.simppay.service.OrderIDService;
 import org.simpmc.simppay.service.PaymentService;
@@ -55,6 +56,8 @@ public final class SPPlugin extends JavaPlugin {
     private MilestoneService milestoneService;
     @Getter
     private DatabaseService databaseService;
+    @Getter
+    private DiscordWebhookService discordWebhookService;
     private HookManager hookManager;
     private boolean dev = false;
     @Getter
@@ -93,6 +96,7 @@ public final class SPPlugin extends JavaPlugin {
             return;
         }
         databaseService = new DatabaseService(database);
+        discordWebhookService = new DiscordWebhookService();
         cacheDataService = CacheDataService.getInstance();
         hookManager = new HookManager(this);
         paymentService = new PaymentService();
@@ -113,15 +117,24 @@ public final class SPPlugin extends JavaPlugin {
         }
         if (paymentService != null) {
             if (!paymentService.getPollingPayments().isEmpty()) {
+                StringBuilder summary = new StringBuilder();
                 getLogger().warning("[SimpPay-Audit] Shutting down with " + paymentService.getPollingPayments().size()
                         + " active pending payment(s) still being polled:");
-                paymentService.getPollingPayments().forEach((id, payment) -> getLogger().warning(
-                        "[SimpPay-Audit] Pending at shutdown: paymentID=" + id
-                                + ", player=" + payment.getPlayerUUID()
-                                + ", type=" + payment.getPaymentType()
-                                + ", amount=" + (payment.getDetail() != null ? payment.getDetail().getAmount() : 0)
-                                + ", refID=" + (payment.getDetail() != null ? payment.getDetail().getRefID() : "null")
-                ));
+                paymentService.getPollingPayments().forEach((id, payment) -> {
+                    String line = "paymentID=" + id
+                            + ", player=" + payment.getPlayerUUID()
+                            + ", type=" + payment.getPaymentType()
+                            + ", amount=" + (payment.getDetail() != null ? payment.getDetail().getAmount() : 0)
+                            + ", refID=" + (payment.getDetail() != null ? payment.getDetail().getRefID() : "null");
+                    getLogger().warning("[SimpPay-Audit] Pending at shutdown: " + line);
+                    summary.append("- ").append(line).append("\n");
+                });
+                if (discordWebhookService != null) {
+                    discordWebhookService.sendAuditWarning(
+                            "Server tắt khi còn " + paymentService.getPollingPayments().size() + " đơn đang chờ duyệt",
+                            summary.toString()
+                    );
+                }
             }
             paymentService.getPollingTasks().values().forEach(task -> {
                 if (task != null) {
@@ -130,6 +143,9 @@ public final class SPPlugin extends JavaPlugin {
             });
             paymentService.getPollingTasks().clear();
             paymentService.getPollingPayments().clear();
+        }
+        if (discordWebhookService != null) {
+            discordWebhookService.shutdown();
         }
         CacheDataService.shutdown();
         if (foliaLib != null) {
@@ -172,6 +188,7 @@ public final class SPPlugin extends JavaPlugin {
     private void registerInventoryFramework() {
         viewFrame = ViewFrame.create(this)
                 .with(
+                        new org.simpmc.simppay.menu.bank.BankMenuView(),
                         new CardListView(),
                         new CardPriceView(),
                         new PaymentHistoryView(),

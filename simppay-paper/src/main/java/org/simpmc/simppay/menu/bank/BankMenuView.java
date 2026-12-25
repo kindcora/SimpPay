@@ -1,0 +1,149 @@
+package org.simpmc.simppay.menu.bank;
+
+import me.devnatan.inventoryframework.View;
+import me.devnatan.inventoryframework.ViewConfigBuilder;
+import me.devnatan.inventoryframework.component.Pagination;
+import me.devnatan.inventoryframework.context.OpenContext;
+import me.devnatan.inventoryframework.context.RenderContext;
+import me.devnatan.inventoryframework.state.State;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.NotNull;
+import org.simpmc.simppay.SPPlugin;
+import org.simpmc.simppay.commands.root.BankingCommand;
+import org.simpmc.simppay.commands.sub.banking.CancelCommand;
+import org.simpmc.simppay.config.ConfigManager;
+import org.simpmc.simppay.config.types.BankingConfig;
+import org.simpmc.simppay.config.types.CoinsConfig;
+import org.simpmc.simppay.config.types.data.menu.DisplayItem;
+import org.simpmc.simppay.config.types.data.menu.RoleType;
+import org.simpmc.simppay.config.types.menu.BankMenuConfig;
+import org.simpmc.simppay.menu.PaymentHistoryView;
+import org.simpmc.simppay.util.MessageUtil;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Classic Chest Inventory GUI for quick VietQR bank deposits (compatible with all Minecraft 1.21.0–26.4+ clients).
+ */
+public class BankMenuView extends View {
+    private static final List<Long> FALLBACK_AMOUNTS = List.of(10_000L, 20_000L, 50_000L, 100_000L, 200_000L, 500_000L);
+
+    private final State<Pagination> paginationState = buildLazyPaginationState(context -> {
+        BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
+        if (bankingConfig != null && bankingConfig.suggestedAmounts != null && !bankingConfig.suggestedAmounts.isEmpty()) {
+            return bankingConfig.suggestedAmounts.stream()
+                    .filter(a -> a != null && a >= 1000L)
+                    .toList();
+        }
+        return FALLBACK_AMOUNTS;
+    }).elementFactory((ctx, builder, index, amount) -> {
+        BankMenuConfig menuConfig = ConfigManager.getInstance().getConfig(BankMenuConfig.class);
+        BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
+        CoinsConfig coinsConfig = ConfigManager.getInstance().getConfig(CoinsConfig.class);
+
+        long coins = coinsConfig != null ? coinsConfig.calculateBankCoins(amount) : amount / 1000L;
+        double rate = coinsConfig != null ? coinsConfig.getEffectiveBankRatePer1000() : 1.0;
+        String rateStr = BigDecimal.valueOf(rate).stripTrailingZeros().toPlainString();
+        String provider = bankingConfig != null && bankingConfig.bankApi != null ? bankingConfig.bankApi.name() : "PAYOS";
+        String formattedAmount = String.format("%,d", amount);
+        String formattedCoins = String.format("%,d", coins);
+
+        ItemStack stack = menuConfig.amountItem.clone()
+                .replaceStringInName("{amount}", formattedAmount)
+                .replaceStringInName("{coins}", formattedCoins)
+                .replaceStringInName("{rate}", rateStr)
+                .replaceStringInName("{provider}", provider)
+                .replaceInLores("{amount}", formattedAmount)
+                .replaceInLores("{coins}", formattedCoins)
+                .replaceInLores("{rate}", rateStr)
+                .replaceInLores("{provider}", provider)
+                .getItemStack(ctx.getPlayer());
+
+        builder.withItem(stack).onClick(click -> {
+            Player player = click.getPlayer();
+            click.closeForPlayer();
+            BankingCommand.initiateDeposit(player, amount);
+        });
+    }).build();
+
+    @Override
+    public void onInit(ViewConfigBuilder config) {
+        config.cancelInteractions();
+        BankMenuConfig menuConfig = ConfigManager.getInstance().getConfig(BankMenuConfig.class);
+        config.layout(menuConfig.layout.toArray(new String[0]));
+    }
+
+    @Override
+    public void onOpen(@NotNull OpenContext open) {
+        BankMenuConfig menuConfig = ConfigManager.getInstance().getConfig(BankMenuConfig.class);
+        paginationState.get(open);
+        open.modifyConfig().title(MessageUtil.getComponentParsed(menuConfig.title, open.getPlayer()));
+    }
+
+    @Override
+    public void onFirstRender(@NotNull RenderContext render) {
+        BankMenuConfig menuConfig = ConfigManager.getInstance().getConfig(BankMenuConfig.class);
+        BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
+        Player player = render.getPlayer();
+        long minBanking = bankingConfig != null ? Math.max(1000L, bankingConfig.minBanking) : 10_000L;
+
+        if (menuConfig.displayItems != null) {
+            for (Map.Entry<Character, DisplayItem> entry : menuConfig.displayItems.entrySet()) {
+                DisplayItem item = entry.getValue();
+                if (item == null) {
+                    continue;
+                }
+                if (item.getRole() == RoleType.NONE) {
+                    render.layoutSlot(entry.getKey(), item.getItemStack(player));
+                } else if (item.getRole() == RoleType.PREV_PAGE) {
+                    render.layoutSlot(entry.getKey(), item.getItemStack(player))
+                            .updateOnStateChange(paginationState)
+                            .onClick(ctx -> paginationState.get(ctx).back());
+                } else if (item.getRole() == RoleType.NEXT_PAGE) {
+                    render.layoutSlot(entry.getKey(), item.getItemStack(player))
+                            .updateOnStateChange(paginationState)
+                            .onClick(ctx -> paginationState.get(ctx).advance());
+                }
+            }
+        }
+
+        if (menuConfig.customAmountItem != null && hasLayoutChar(menuConfig.layout, 'C')) {
+            ItemStack customStack = menuConfig.customAmountItem.clone()
+                    .replaceInLores("{min}", String.format("%,d", minBanking))
+                    .getItemStack(player);
+            render.layoutSlot('C', customStack).onClick(click -> {
+                click.closeForPlayer();
+                BankCustomAmountInput.open(click.getPlayer());
+            });
+        }
+
+        if (menuConfig.historyItem != null && hasLayoutChar(menuConfig.layout, 'H')) {
+            render.layoutSlot('H', menuConfig.historyItem.getItemStack(player)).onClick(click -> {
+                click.closeForPlayer();
+                SPPlugin.getInstance().getViewFrame().open(PaymentHistoryView.class, click.getPlayer());
+            });
+        }
+
+        if (menuConfig.cancelItem != null && hasLayoutChar(menuConfig.layout, 'X')) {
+            render.layoutSlot('X', menuConfig.cancelItem.getItemStack(player)).onClick(click -> {
+                click.closeForPlayer();
+                CancelCommand.execute(click.getPlayer());
+            });
+        }
+    }
+
+    private static boolean hasLayoutChar(List<String> layout, char ch) {
+        if (layout == null) {
+            return false;
+        }
+        for (String row : layout) {
+            if (row != null && row.indexOf(ch) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

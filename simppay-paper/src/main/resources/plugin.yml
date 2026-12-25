@@ -19,22 +19,22 @@ softdepend:
   - floodgate
 commands:
   napthe:
-    description: Open prepaid mobile card recharge menu
-    usage: /napthe
+    description: Open prepaid mobile card recharge GUI (Menu / Dialog / Bedrock Form)
+    usage: /napthe [menu|dialog]
     permission: simppay.napthe
   napthenhanh:
     description: Quick prepaid card recharge command
     usage: /napthenhanh <serial> <pin> <amount> <telco>
     permission: simppay.napthenhanh
   banking:
-    description: Bank deposit via VietQR (PayOS / SePay)
+    description: Bank deposit via VietQR (PayOS / SePay) with Menu & Dialog GUI
     aliases: [bank]
-    usage: /bank <amount|cancel>
+    usage: /bank [amount|menu|dialog|cancel]
     permission: simppay.banking
   lichsunapthe:
-    description: View personal recharge history
+    description: View personal recharge history (Menu / Dialog / Bedrock Form)
     aliases: [napthehistory, xemgdnapthe]
-    usage: /lichsunapthe
+    usage: /lichsunapthe [menu|dialog]
     permission: simppay.lichsunapthe
   simppayadmin:
     description: SimpPay administration commands

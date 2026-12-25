@@ -7,13 +7,20 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.simpmc.simppay.SPPlugin;
+import org.simpmc.simppay.config.ConfigManager;
+import org.simpmc.simppay.config.types.MainConfig;
+import org.simpmc.simppay.data.GuiType;
 import org.simpmc.simppay.menu.PaymentHistoryView;
+import org.simpmc.simppay.menu.dialog.HistoryDialog;
+import org.simpmc.simppay.menu.dialog.PaperDialogSupport;
 import org.simpmc.simppay.util.MessageUtil;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 public class ViewHistoryCommand implements CommandExecutor, TabCompleter {
+    private static final List<String> SUBS = List.of("menu", "dialog");
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
@@ -26,11 +33,24 @@ public class ViewHistoryCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
+        GuiType override = null;
+        if (args.length >= 1) {
+            if ("menu".equalsIgnoreCase(args[0])) {
+                override = GuiType.MENU;
+            } else if ("dialog".equalsIgnoreCase(args[0])) {
+                override = GuiType.DIALOG;
+            }
+        }
+
         SPPlugin plugin = SPPlugin.getInstance();
-        boolean isFloodgateUUID = player.getUniqueId().getMostSignificantBits() == 0;
-        boolean floodgateEnabled = plugin.isFloodgateEnabled();
-        if (floodgateEnabled && isFloodgateUUID) {
-            plugin.getFoliaLib().getScheduler().runAsync(task -> {
+        MainConfig mainConfig = ConfigManager.getInstance().getConfig(MainConfig.class);
+        GuiType configured = override != null
+                ? override
+                : (mainConfig != null && mainConfig.guiType != null ? mainConfig.guiType : GuiType.AUTO);
+
+        PaperDialogSupport.ResolvedGuiMode mode = PaperDialogSupport.resolveForPlayer(player, configured, false);
+        switch (mode) {
+            case BEDROCK_FORM -> plugin.getFoliaLib().getScheduler().runAsync(task -> {
                 try {
                     Class<?> viewHistoryFormClass = Class.forName("org.simpmc.simppay.forms.ViewHistoryForm");
                     Object form = viewHistoryFormClass.getMethod("getHistoryForm", Player.class).invoke(null, player);
@@ -42,14 +62,18 @@ public class ViewHistoryCommand implements CommandExecutor, TabCompleter {
                     e.printStackTrace();
                 }
             });
-            return true;
+            case DIALOG -> HistoryDialog.openAsync(player, 0);
+            case MENU, CHAT -> plugin.getViewFrame().open(PaymentHistoryView.class, player);
         }
-        plugin.getViewFrame().open(PaymentHistoryView.class, player);
         return true;
     }
 
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, @NotNull String[] args) {
+        if (args.length == 1) {
+            String lower = args[0] == null ? "" : args[0].toLowerCase(Locale.ROOT);
+            return SUBS.stream().filter(s -> s.startsWith(lower)).toList();
+        }
         return Collections.emptyList();
     }
 }

@@ -330,10 +330,12 @@ public class SepayHandler implements PaymentHandler {
             if (tx.amountIn < order.expectedAmount) {
                 String underpayKey = order.orderCode + ":" + txKey;
                 if (underpaidAuditLogged.add(underpayKey)) {
-                    logWarning("[SimpPay-Audit] SePay UNDERPAID transfer for order=" + order.orderCode
+                    String msg = "SePay UNDERPAID transfer for order=" + order.orderCode
                             + ": expected=" + order.expectedAmount + "đ, received=" + tx.amountIn
                             + "đ, txId=" + txKey + ", content=\"" + tx.transactionContent
-                            + "\". Keeping PENDING; do NOT auto-credit full amount.");
+                            + "\". Keeping PENDING; do NOT auto-credit full amount.";
+                    logWarning("[SimpPay-Audit] " + msg);
+                    notifyDiscordAudit(false, "Khách chuyển thiếu tiền (SePay)", msg);
                 }
                 continue;
             }
@@ -354,9 +356,11 @@ public class SepayHandler implements PaymentHandler {
                 pendingOrders.remove(order.orderCode, order);
 
                 if (tx.amountIn > order.expectedAmount) {
-                    logInfo("[SimpPay-Audit] SePay OVERPAID transfer for order=" + order.orderCode
+                    String msg = "SePay OVERPAID transfer for order=" + order.orderCode
                             + ": expected=" + order.expectedAmount + "đ, received=" + tx.amountIn
-                            + "đ, txId=" + txKey + ". Crediting actual received amount.");
+                            + "đ, txId=" + txKey + ". Crediting actual received amount.";
+                    logInfo("[SimpPay-Audit] " + msg);
+                    notifyDiscordAudit(false, "Khách chuyển dư tiền (SePay)", msg);
                     if (detail instanceof BankingDetail bankingDetail) {
                         bankingDetail.setAmount((double) tx.amountIn);
                     } else {
@@ -389,8 +393,10 @@ public class SepayHandler implements PaymentHandler {
                 return FetchResult.transientError();
             }
             if (httpResult.statusCode == 401 || httpResult.statusCode == 403) {
-                logSevere("[SimpPay-Audit] SePay API returned HTTP " + httpResult.statusCode
-                        + " (invalid or revoked API token). Check banking/sepay/sepay-config.yml!");
+                String msg = "SePay API returned HTTP " + httpResult.statusCode
+                        + " (invalid or revoked API token). Check banking/sepay/sepay-config.yml!";
+                logSevere("[SimpPay-Audit] " + msg);
+                notifyDiscordAudit(true, "SePay API Token không hợp lệ", msg);
                 return FetchResult.transientError();
             }
             if (httpResult.statusCode == 429 || httpResult.statusCode >= 500 || httpResult.statusCode != 200) {
@@ -697,6 +703,17 @@ public class SepayHandler implements PaymentHandler {
             plugin.getLogger().severe(message);
         } else {
             System.err.println(message);
+        }
+    }
+
+    private static void notifyDiscordAudit(boolean severe, String title, String details) {
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (plugin != null && plugin.getDiscordWebhookService() != null) {
+            if (severe) {
+                plugin.getDiscordWebhookService().sendAuditError(title, details);
+            } else {
+                plugin.getDiscordWebhookService().sendAuditWarning(title, details);
+            }
         }
     }
 

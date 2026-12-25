@@ -31,22 +31,28 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
   - Resilient polling across transient HTTP `429` / `5xx` / `UNDERPAID` gateway responses and brief player disconnects
   - Exact `BigDecimal` coin calculation (eliminates floating-point truncation)
   - Idempotent H2 and MySQL 8+ (`mysql-params`) schema/index initialization and `[SimpPay-Audit]` audit logs
+- **Dual-GUI & Cross-Platform UI (Chest Menu + Minecraft Native Dialog + Bedrock Form):**
+  - Supports **Chest Inventory Menu GUI** (`menus/bank-menu-config.yml` + existing history/card menus), **Minecraft Native Dialog GUI** (Paper/Purpur/Folia `1.21.7+` & `26.x` on Java `1.21.6+` clients via zero-NMS reflection — with clickable preset buttons and native text input fields), and **Bedrock Floodgate Forms** (`BankForm`, `ViewHistoryForm`, `NaptheForm`)
+  - Configurable default mode in `main-config.yml` via `gui-type`: `AUTO` (smart detection per client), `MENU` (classic Chest GUI), `DIALOG` (Native Dialog with automatic fallback to `MENU` on older servers/clients), or `CHAT`
+  - Players can also explicitly pick their preferred UI anytime via `/bank menu`, `/bank dialog`, `/lichsunapthe [menu|dialog]`, or `/napthe [menu|dialog]`
+- **Discord Webhook Notifications & Real-Money Audit Alerts (`discord-config.yml`):**
+  - Sends clean Discord Embed receipts for successful banking/card deposits on a non-blocking bounded background queue (with strict Discord HTTPS host validation and HTTP 429/5xx retry)
+  - Supports an optional separate `audit-webhook-url` for admin-only `[SimpPay-Audit]` incident alerts (underpaid/overpaid transfers, `PlayerPoints.give` failures, invalid SePay API token, polling timeout, and server shutdown with pending payments)
 - **Flexible Milestones & Rewards:** Personal & server-wide cumulative milestones by all-time / daily / weekly / monthly / yearly periods with BossBar progress, plus first-charge rewards
-- **Cross-Platform UI:** Paper / Purpur / Folia support + Bedrock / GeyserMC forms via Floodgate
-- **Recharge History & Leaderboards:** In-game history menus and PlaceholderAPI integration
+- **Recharge History & Leaderboards:** In-game history menus/dialogs and PlaceholderAPI integration
 
 ---
 
 ## Installation
 
 1. **Requirements:**
-   - **Minecraft `1.21.0 – 1.21.11`** (Java 21+) or **Minecraft `26.1 – 26.4+`** (Java 25+) running Paper / Purpur / Folia
+   - **Minecraft `1.21.0 – 1.21.11`** (Java 21+) or **Minecraft `26.1 – 26.4+`** (Java 25+) running Paper / Purpur / Folia *(Minecraft Native Dialog GUI activates automatically on Paper/Folia `1.21.7+` & `26.x` with Java `1.21.6+` clients)*
    - [PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
    - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
    - *(Optional, for Bedrock forms)* [Floodgate](https://geysermc.org/download?project=floodgate)
 2. Download `SimpPay-Paper-<version>.jar` from [Releases](https://github.com/kindcora/SimpPay/releases) and drop it into your server's `plugins/` folder.
 3. Start the server once to generate configuration files under `plugins/SimpPay/`.
-4. Choose your VietQR banking gateway in `banking/banking-config.yml` (`PAYOS` or `SEPAY`), fill in your credentials in `banking/payos/payos-config.yml` or `banking/sepay/sepay-config.yml`, then run `/simppayadmin reload`.
+4. Choose your VietQR banking gateway in `banking/banking-config.yml` (`PAYOS` or `SEPAY`), fill in your credentials in `banking/payos/payos-config.yml` or `banking/sepay/sepay-config.yml`, optionally configure `discord-config.yml` and `main-config.yml -> gui-type`, then run `/simppayadmin reload`.
 
 > **Production Safety Tip:** Always test with a small amount (e.g., 10,000 VND) with `debug: true` first, and back up `plugins/SimpPay/last_id.txt` together with your database so `orderCode` stays strictly monotonic.
 
@@ -58,10 +64,12 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
 
 | Command | Description | Permission | Default |
 |---|---|---|---|
-| `/bank <amount>` (`/banking <amount>`) | Create a VietQR deposit session (PayOS / SePay) | `simppay.banking` | `true` |
+| `/bank` (`/banking`) | Open banking GUI (`AUTO`: Dialog / Chest Menu / Bedrock Form) | `simppay.banking` | `true` |
+| `/bank <amount>` | Directly create a VietQR deposit session (PayOS / SePay) | `simppay.banking` | `true` |
+| `/bank menu` \| `/bank dialog` | Explicitly open Chest Menu GUI or Native Dialog GUI | `simppay.banking` | `true` |
 | `/bank cancel` | Cancel your active banking session | `simppay.banking` | `true` |
-| `/lichsunapthe` | View your personal recharge history | `simppay.lichsunapthe` | `true` |
-| `/napthe` | Open card recharge GUI (when `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
+| `/lichsunapthe [menu\|dialog]` | View your personal recharge history (auto or chosen GUI) | `simppay.lichsunapthe` | `true` |
+| `/napthe [menu\|dialog]` | Open card recharge GUI (when `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
 | `/napthenhanh <serial> <pin> <amount> <telco>` | Quick card recharge (when `card-config.yml -> enabled: true`) | `simppay.napthenhanh` | `true` |
 
 ### Admin Commands
@@ -106,6 +114,7 @@ Compatible with leaderboard plugins such as [ajLeaderboards](https://www.spigotm
 plugins/SimpPay/
 ├── coins-config.yml
 ├── database-config.yml
+├── discord-config.yml
 ├── last_id.txt
 ├── main-config.yml
 ├── message-config.yml
@@ -123,6 +132,7 @@ plugins/SimpPay/
 │   └── thesieutoc/
 │       └── thesieutoc-config.yml
 └── menus/
+    ├── bank-menu-config.yml
     ├── card-list-menu-config.yml
     ├── card-pin-menu-config.yml
     ├── card-price-menu-config.yml
@@ -131,6 +141,8 @@ plugins/SimpPay/
     └── server-payment-history-menu-config.yml
 ```
 
+- Select `gui-type: AUTO | MENU | DIALOG | CHAT` in `main-config.yml` and customize chest deposit presets in `menus/bank-menu-config.yml`
+- Configure Discord transaction receipts & admin `[SimpPay-Audit]` alerts in `discord-config.yml`
 - Select `bank-api: PAYOS` or `bank-api: SEPAY` in `banking/banking-config.yml`
 - Configure gateway credentials in `banking/payos/payos-config.yml` or `banking/sepay/sepay-config.yml`
 - Configure conversion rates, promotions, and banking reward commands (`bank-global-commands`, `bank-amount-commands`) in `coins-config.yml`

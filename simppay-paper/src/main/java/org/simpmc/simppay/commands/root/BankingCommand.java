@@ -11,9 +11,14 @@ import org.simpmc.simppay.commands.sub.banking.CancelCommand;
 import org.simpmc.simppay.config.ConfigManager;
 import org.simpmc.simppay.config.types.BankingConfig;
 import org.simpmc.simppay.config.types.CoinsConfig;
+import org.simpmc.simppay.config.types.MainConfig;
 import org.simpmc.simppay.config.types.MessageConfig;
 import org.simpmc.simppay.config.types.data.SoundConfig;
+import org.simpmc.simppay.data.GuiType;
 import org.simpmc.simppay.data.PaymentStatus;
+import org.simpmc.simppay.menu.bank.BankMenuView;
+import org.simpmc.simppay.menu.dialog.BankDialog;
+import org.simpmc.simppay.menu.dialog.PaperDialogSupport;
 import org.simpmc.simppay.model.Payment;
 import org.simpmc.simppay.model.detail.BankingDetail;
 import org.simpmc.simppay.model.detail.PaymentDetail;
@@ -42,52 +47,129 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
+        if (args.length == 0) {
+            openBankGui(player, label, null);
+            return true;
+        }
+
+        String arg0 = args[0].toLowerCase(Locale.ROOT);
+        switch (arg0) {
+            case "cancel" -> {
+                CancelCommand.execute(player);
+                return true;
+            }
+            case "gui" -> {
+                MainConfig mainConfig = ConfigManager.getInstance().getConfig(MainConfig.class);
+                GuiType target = (mainConfig != null && mainConfig.guiType != null && mainConfig.guiType != GuiType.CHAT)
+                        ? mainConfig.guiType
+                        : GuiType.AUTO;
+                openBankGui(player, label, target);
+                return true;
+            }
+            case "menu" -> {
+                openBankGui(player, label, GuiType.MENU);
+                return true;
+            }
+            case "dialog" -> {
+                openBankGui(player, label, GuiType.DIALOG);
+                return true;
+            }
+            default -> {
+                initiateDepositFromInput(player, args[0]);
+                return true;
+            }
+        }
+    }
+
+    public static void openBankGui(Player player, String label, GuiType explicitMode) {
+        SPPlugin plugin = SPPlugin.getInstance();
+        MainConfig mainConfig = ConfigManager.getInstance().getConfig(MainConfig.class);
+        GuiType configured = explicitMode != null
+                ? explicitMode
+                : (mainConfig != null && mainConfig.guiType != null ? mainConfig.guiType : GuiType.AUTO);
+
+        boolean allowChat = explicitMode == null;
+        PaperDialogSupport.ResolvedGuiMode resolved = PaperDialogSupport.resolveForPlayer(player, configured, allowChat);
+        switch (resolved) {
+            case CHAT -> sendBankUsage(player, label);
+            case BEDROCK_FORM -> {
+                if (!openBedrockBankForm(player)) {
+                    plugin.getViewFrame().open(BankMenuView.class, player);
+                }
+            }
+            case DIALOG -> {
+                if (!BankDialog.openMainDialog(player)) {
+                    plugin.getViewFrame().open(BankMenuView.class, player);
+                }
+            }
+            case MENU -> plugin.getViewFrame().open(BankMenuView.class, player);
+        }
+    }
+
+    private static boolean openBedrockBankForm(Player player) {
+        try {
+            Class<?> bankFormClass = Class.forName("org.simpmc.simppay.forms.BankForm");
+            Object form = bankFormClass.getMethod("getBankForm", Player.class).invoke(null, player);
+            Class<?> floodgateUtilClass = Class.forName("org.simpmc.simppay.util.FloodgateUtil");
+            floodgateUtilClass.getMethod("sendForm", UUID.class, Object.class)
+                    .invoke(null, player.getUniqueId(), form);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void sendBankUsage(Player player, String label) {
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
-        long minBanking = Math.max(1000L, bankingConfig.minBanking);
-        long configuredMax = bankingConfig.maxBanking > 0L ? bankingConfig.maxBanking : 500_000_000L;
-        long maxBanking = Math.max(minBanking, Math.min(500_000_000L, configuredMax));
+        CoinsConfig coinsConfig = ConfigManager.getInstance().getConfig(CoinsConfig.class);
+        long minBanking = bankingConfig != null ? Math.max(1000L, bankingConfig.minBanking) : 10_000L;
+        double rate = coinsConfig != null ? coinsConfig.getEffectiveBankRatePer1000() : 1.0;
+        String rateStr = BigDecimal.valueOf(rate).stripTrailingZeros().toPlainString();
+        String template = messageConfig != null && messageConfig.bankUsageInfo != null && !messageConfig.bankUsageInfo.isBlank()
+                ? messageConfig.bankUsageInfo
+                : "<color:#E7EE88>Cách nạp VietQR: <white>/<label> <số tiền|menu|dialog|cancel> <gray>(Tối thiểu <white><min>đ<gray>, tỷ lệ: <green>1.000đ = <rate> xu<gray>)";
+        String usage = template
+                .replace("<label>", label != null ? label : "bank")
+                .replace("<min>", String.format("%,d", minBanking))
+                .replace("<rate>", rateStr);
+        MessageUtil.sendMessage(player, usage);
+    }
 
-        if (args.length == 0) {
-            CoinsConfig coinsConfig = ConfigManager.getInstance().getConfig(CoinsConfig.class);
-            double rate = coinsConfig != null ? coinsConfig.getEffectiveBankRatePer1000() : 1.0;
-            String rateStr = BigDecimal.valueOf(rate).stripTrailingZeros().toPlainString();
-            String template = messageConfig != null && messageConfig.bankUsageInfo != null && !messageConfig.bankUsageInfo.isBlank()
-                    ? messageConfig.bankUsageInfo
-                    : "<color:#E7EE88>Cách nạp VietQR: <white>/<label> <số tiền|cancel> <gray>(Tối thiểu <white><min>đ<gray>, tỷ lệ: <green>1.000đ = <rate> xu<gray>)";
-            String usage = template
-                    .replace("<label>", label)
-                    .replace("<min>", String.format("%,d", minBanking))
-                    .replace("<rate>", rateStr);
-            MessageUtil.sendMessage(player, usage);
-            return true;
-        }
-
-        if ("cancel".equalsIgnoreCase(args[0])) {
-            CancelCommand.execute(player);
-            return true;
-        }
+    public static void initiateDepositFromInput(Player player, String rawAmount) {
+        MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
+        BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
+        long minBanking = bankingConfig != null ? Math.max(1000L, bankingConfig.minBanking) : 10_000L;
 
         long amount;
         try {
-            amount = Long.parseLong(args[0]);
+            amount = Long.parseLong(rawAmount != null ? rawAmount.trim() : "");
         } catch (NumberFormatException e) {
             MessageUtil.sendMessage(player, messageConfig.invalidAmount.replace("{amount}", String.valueOf(minBanking)));
             playSound(player, messageConfig, PaymentStatus.FAILED);
-            return true;
+            return;
         }
+        initiateDeposit(player, amount);
+    }
+
+    public static void initiateDeposit(Player player, long amount) {
+        MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
+        BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
+        long minBanking = bankingConfig != null ? Math.max(1000L, bankingConfig.minBanking) : 10_000L;
+        long configuredMax = bankingConfig != null && bankingConfig.maxBanking > 0L ? bankingConfig.maxBanking : 500_000_000L;
+        long maxBanking = Math.max(minBanking, Math.min(500_000_000L, configuredMax));
 
         // check valid amount range (Napas247 single-transfer ceiling 500M VND, safe from int overflow)
         if (amount < minBanking || amount > maxBanking) {
             MessageUtil.sendMessage(player, messageConfig.invalidAmount.replace("{amount}", String.valueOf(minBanking)));
             playSound(player, messageConfig, PaymentStatus.FAILED);
-            return true;
+            return;
         }
         // amount must be divisible by 1000
         if (amount % 1000 != 0) {
             MessageUtil.sendMessage(player, messageConfig.mustDivisibleBy1000);
             playSound(player, messageConfig, PaymentStatus.FAILED);
-            return true;
+            return;
         }
 
         SPPlugin plugin = SPPlugin.getInstance();
@@ -101,7 +183,7 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             if (qrMap != null) {
                 MapQR.sendPacketQRMap(qrMap, player);
             }
-            return true;
+            return;
         }
 
         PaymentDetail detail = BankingDetail.builder()
@@ -132,7 +214,6 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                 playSound(playerUUID, messageConfig, PaymentStatus.FAILED);
             }
         });
-        return true;
     }
 
     @Override
@@ -153,7 +234,9 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             List<Long> amounts = (suggestedAmounts != null && !suggestedAmounts.isEmpty())
                     ? suggestedAmounts
                     : DEFAULT_SUGGESTED_AMOUNTS;
-            List<String> candidates = new ArrayList<>(amounts.size() + 1);
+            List<String> candidates = new ArrayList<>(amounts.size() + 3);
+            candidates.add("menu");
+            candidates.add("dialog");
             candidates.add("cancel");
             for (Long amt : amounts) {
                 if (amt != null && amt >= 1000L) {
