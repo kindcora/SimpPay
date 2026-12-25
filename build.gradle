@@ -1,5 +1,9 @@
 buildscript {
     repositories {
+        maven {
+            name = "GoogleMavenCentralMirror"
+            url = "https://maven-central.storage-download.googleapis.com/maven2/"
+        }
         mavenCentral()
     }
     dependencies {
@@ -16,7 +20,7 @@ jar {
     enabled = false
 }
 group = 'org.simpmc'
-version = '1.4.0'
+version = '1.5.0'
 
 subprojects {
     apply plugin: 'java-library'
@@ -24,6 +28,10 @@ subprojects {
     version = rootProject.version
 
     repositories {
+        maven {
+            name = "GoogleMavenCentralMirror"
+            url = "https://maven-central.storage-download.googleapis.com/maven2/"
+        }
         mavenCentral()
         maven {
             url = "https://repo.opencollab.dev/main/"

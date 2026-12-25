@@ -170,7 +170,7 @@ public final class CardDialog {
             return;
         }
         SoundConfig sound = config.soundEffect.get(status);
-        if (sound != null) {
+        if (sound != null && sound.toSound() != null) {
             SoundUtil.sendSound(playerUUID, sound.toSound());
         }
     }

@@ -46,7 +46,7 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
             return "0";
         }
 
-        // Server totals
+        // Server totals & global promo/happy-hour placeholders
         switch (identifier.toLowerCase()) {
             case "server_total":
                 return String.valueOf(cacheDataService.getServerTotalValue().get());
@@ -76,6 +76,28 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
                 return String.valueOf(cacheDataService.getCardTotalValue().get());
             case "card_total_formatted":
                 return formatAmount(cacheDataService.getCardTotalValue().get());
+            case "happy_hour_active":
+                return plugin.getHappyHourService() != null && plugin.getHappyHourService().getCurrentActive().isPresent()
+                        ? "true" : "false";
+            case "happy_hour_name":
+                return plugin.getHappyHourService() != null
+                        ? plugin.getHappyHourService().getCurrentActive().map(org.simpmc.simppay.service.HappyHourService.ActiveHappyHour::name).orElse("")
+                        : "";
+            case "happy_hour_percent":
+                return plugin.getHappyHourService() != null
+                        ? plugin.getHappyHourService().getCurrentActive().map(org.simpmc.simppay.service.HappyHourService.ActiveHappyHour::formattedPercent).orElse("0")
+                        : "0";
+            case "happy_hour_remaining":
+                return plugin.getHappyHourService() != null
+                        ? plugin.getHappyHourService().getCurrentActive().map(org.simpmc.simppay.service.HappyHourService.ActiveHappyHour::formattedRemaining).orElse("")
+                        : "";
+            case "promo_percent": {
+                org.simpmc.simppay.config.types.CoinsConfig cc = org.simpmc.simppay.config.ConfigManager.getInstance() != null
+                        ? org.simpmc.simppay.config.ConfigManager.getInstance().getConfig(org.simpmc.simppay.config.types.CoinsConfig.class)
+                        : null;
+                double promo = cc != null ? cc.getEffectivePromoRate() : 0.0;
+                return java.math.BigDecimal.valueOf(promo * 100.0).stripTrailingZeros().toPlainString();
+            }
             default:
                 break;
         }
@@ -85,13 +107,20 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
         }
 
         UUID uuid = player.getUniqueId();
+        String lower = identifier.toLowerCase();
+        if ("active_code".equals(lower)) {
+            String code = plugin.getCouponService() != null ? plugin.getCouponService().getActiveCode(uuid) : null;
+            return code != null ? code : "";
+        }
+
         AtomicLong totalValue = cacheDataService.getPlayerTotalValue().get(uuid);
         if (totalValue == null) {
             cacheDataService.addPlayerToQueue(uuid);
             return "Đang load...";
         }
 
-        return switch (identifier.toLowerCase()) {
+        int currentStreak = (int) getOrZero(cacheDataService.getPlayerStreakValue().get(uuid));
+        return switch (lower) {
             case "total" -> String.valueOf(totalValue.get());
             case "total_formatted" -> formatAmount(totalValue.get());
             case "daily_total" -> String.valueOf(getOrZero(cacheDataService.getPlayerDailyTotalValue().get(uuid)));
@@ -102,6 +131,20 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
             case "monthly_total_formatted" -> formatAmount(getOrZero(cacheDataService.getPlayerMonthlyTotalValue().get(uuid)));
             case "yearly_total" -> String.valueOf(getOrZero(cacheDataService.getPlayerYearlyTotalValue().get(uuid)));
             case "yearly_total_formatted" -> formatAmount(getOrZero(cacheDataService.getPlayerYearlyTotalValue().get(uuid)));
+            case "streak" -> String.valueOf(currentStreak);
+            case "streak_next_milestone" -> {
+                org.simpmc.simppay.config.types.StreakConfig sc = org.simpmc.simppay.config.ConfigManager.getInstance() != null
+                        ? org.simpmc.simppay.config.ConfigManager.getInstance().getConfig(org.simpmc.simppay.config.types.StreakConfig.class)
+                        : null;
+                yield String.valueOf(sc != null ? sc.findNextMilestone(currentStreak) : 0);
+            }
+            case "streak_remaining" -> {
+                org.simpmc.simppay.config.types.StreakConfig sc = org.simpmc.simppay.config.ConfigManager.getInstance() != null
+                        ? org.simpmc.simppay.config.ConfigManager.getInstance().getConfig(org.simpmc.simppay.config.types.StreakConfig.class)
+                        : null;
+                int next = sc != null ? sc.findNextMilestone(currentStreak) : 0;
+                yield String.valueOf(next > currentStreak ? (next - currentStreak) : 0);
+            }
             default -> null;
         };
     }

@@ -42,12 +42,17 @@ class ConfigSerializationRoundtripTest {
                 ThesieutocConfig.class,
                 BankMenuConfig.class,
                 BankingConfig.class,
+                BundlesConfig.class,
                 CardConfig.class,
                 CoinsConfig.class,
+                CouponConfig.class,
                 DatabaseConfig.class,
                 DiscordConfig.class,
+                HappyHourConfig.class,
                 MainConfig.class,
                 MessageConfig.class,
+                NetworkSyncConfig.class,
+                StreakConfig.class,
                 MocNapConfig.class,
                 MocNapServerConfig.class,
                 NaplandauConfig.class
@@ -93,6 +98,28 @@ class ConfigSerializationRoundtripTest {
         BankMenuConfig bankMenu = roundtrip(BankMenuConfig.class, tempDir.resolve("BankMenuConfig.yml"), props);
         assertNotNull(bankMenu.amountItem);
         assertNotNull(bankMenu.customAmountItem);
+        assertNotNull(bankMenu.bundleItem);
+        assertNotNull(bankMenu.couponItem);
+
+        StreakConfig streak = roundtrip(StreakConfig.class, tempDir.resolve("StreakConfig.yml"), props);
+        assertTrue(streak.enabled);
+        assertFalse(streak.rewards.isEmpty());
+
+        HappyHourConfig hh = roundtrip(HappyHourConfig.class, tempDir.resolve("HappyHourConfig.yml"), props);
+        assertFalse(hh.enabled);
+        assertFalse(hh.schedules.isEmpty());
+
+        CouponConfig coupon = roundtrip(CouponConfig.class, tempDir.resolve("CouponConfig.yml"), props);
+        assertTrue(coupon.enabled);
+        assertNotNull(coupon.findCode("welcome10"));
+
+        BundlesConfig bundles = roundtrip(BundlesConfig.class, tempDir.resolve("BundlesConfig.yml"), props);
+        assertTrue(bundles.enabled);
+        assertNotNull(bundles.findBundle("tan-thu"));
+
+        NetworkSyncConfig netSync = roundtrip(NetworkSyncConfig.class, tempDir.resolve("NetworkSyncConfig.yml"), props);
+        assertFalse(netSync.enabled);
+        assertEquals("MYSQL", netSync.mode);
 
         CoinsConfig coins = roundtrip(CoinsConfig.class, tempDir.resolve("CoinsConfig.yml"), props);
         assertEquals(100L, coins.calculateCardCoins(CardPrice._100K));

@@ -20,6 +20,12 @@ public class ReloadCommand {
             if (plugin.getMilestoneService() != null) {
                 plugin.getMilestoneService().loadAllMilestones();
             }
+            if (plugin.getHappyHourService() != null) {
+                plugin.getHappyHourService().reload();
+            }
+            if (plugin.getNetworkSyncService() != null) {
+                plugin.getNetworkSyncService().reload();
+            }
             MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
             MessageUtil.sendMessage(sender, messageConfig.configReloaded);
             if (!handlersUpdated) {

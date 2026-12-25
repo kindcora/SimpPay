@@ -18,6 +18,9 @@ public class DeletePlayerCommand {
                 return;
             }
             plugin.getDatabaseService().getPaymentLogService().resetPlayerPaymentLog(targetPlayer);
+            if (plugin.getDatabaseService().getStreakService() != null) {
+                plugin.getDatabaseService().getStreakService().resetStreak(targetPlayer.getUuid());
+            }
             plugin.getCacheDataService().refreshPlayerCache(targetPlayer.getUuid());
             plugin.getCacheDataService().updateServerDataCache();
             plugin.getMilestoneService().loadPlayerMilestone(targetPlayer.getUuid());

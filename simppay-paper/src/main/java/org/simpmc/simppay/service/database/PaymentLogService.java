@@ -366,6 +366,30 @@ public class PaymentLogService {
         }
     }
 
+    /**
+     * Checks whether a banking ref_id already exists either as an exact match OR as a settled
+     * SePay audit key ({@code SEPAY:<orderCode>:<txKey>}). Prevents post-restart double reconciliation.
+     */
+    public boolean existsBankingRefIdOrOrderPrefix(String refId) {
+        if (refId == null || refId.isBlank()) {
+            return false;
+        }
+        String trimmed = refId.trim();
+        if (existsBankingRefId(trimmed)) {
+            return true;
+        }
+        try {
+            String prefix = "SEPAY:" + trimmed + ":%";
+            return bankDao.queryBuilder()
+                    .where()
+                    .like("ref_id", prefix)
+                    .countOf() > 0;
+        } catch (Exception e) {
+            logSevere("Failed to check banking ref_id prefix existence for refId=" + trimmed + ": " + e.getMessage(), e);
+            return false;
+        }
+    }
+
     private void addBankingPayment(BankingPayment payment) {
         try {
             bankDao.createOrUpdate(payment);

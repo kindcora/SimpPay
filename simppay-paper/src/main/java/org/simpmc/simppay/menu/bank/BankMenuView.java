@@ -110,6 +110,28 @@ public class BankMenuView extends View {
             }
         }
 
+        if (menuConfig.bundleItem != null && hasLayoutChar(menuConfig.layout, 'B')) {
+            render.layoutSlot('B', menuConfig.bundleItem.getItemStack(player)).onClick(click -> {
+                click.closeForPlayer();
+                BankingCommand.openBundlesGui(click.getPlayer(), org.simpmc.simppay.data.GuiType.MENU);
+            });
+        }
+
+        if (menuConfig.couponItem != null && hasLayoutChar(menuConfig.layout, 'M')) {
+            SPPlugin plugin = SPPlugin.getInstance();
+            String activeCode = (plugin != null && plugin.getCouponService() != null)
+                    ? plugin.getCouponService().getActiveCode(player.getUniqueId())
+                    : null;
+            String codeLabel = (activeCode != null && !activeCode.isBlank()) ? activeCode : "Chưa có";
+            ItemStack couponStack = menuConfig.couponItem.clone()
+                    .replaceInLores("{code}", codeLabel)
+                    .getItemStack(player);
+            render.layoutSlot('M', couponStack).onClick(click -> {
+                click.closeForPlayer();
+                BankCouponInput.open(click.getPlayer());
+            });
+        }
+
         if (menuConfig.customAmountItem != null && hasLayoutChar(menuConfig.layout, 'C')) {
             ItemStack customStack = menuConfig.customAmountItem.clone()
                     .replaceInLores("{min}", String.format("%,d", minBanking))

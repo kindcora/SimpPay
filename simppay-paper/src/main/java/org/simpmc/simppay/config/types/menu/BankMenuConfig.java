@@ -20,15 +20,17 @@ public class BankMenuConfig {
     @Comment({
             "Bố cục menu (4 hàng x 9 cột):",
             "- 'O': danh sách mệnh giá gợi ý (lấy từ banking-config.yml -> suggested-amounts)",
+            "- 'B': nút mở Cửa hàng Gói Nạp Đặc Biệt",
             "- 'C': nút nhập số tiền tùy chỉnh",
             "- 'H': nút xem lịch sử nạp",
+            "- 'M': nút nhập mã khuyến mãi / mã Creator",
             "- 'X': nút hủy phiên nạp đang chờ",
             "- '#': ô trang trí viền"
     })
     public List<String> layout = Arrays.asList(
             "#########",
             "#OOOOOOO#",
-            "##C#H#X##",
+            "#B#CHM#X#",
             "#########"
     );
 
@@ -52,6 +54,30 @@ public class BankMenuConfig {
                     "<gray>Cổng thanh toán: <white>{provider}",
                     "",
                     "<dark_green>➜ <green>Click để tạo mã VietQR ngay!"
+            ))
+            .build();
+
+    public DisplayItem bundleItem = DisplayItem.builder()
+            .material(Material.CHEST)
+            .amount(1)
+            .name("<gold><bold>🎁 Gói Nạp Đặc Biệt")
+            .lores(List.of(
+                    "<gray>Mua trực tiếp gói Tân Thủ, VIP, Combo Key...",
+                    "<gray>Quét VietQR xong nhận thẳng quà & lệnh thưởng!",
+                    "",
+                    "<gold>➜ Click để xem các Gói Nạp!"
+            ))
+            .build();
+
+    public DisplayItem couponItem = DisplayItem.builder()
+            .material(Material.NAME_TAG)
+            .amount(1)
+            .name("<light_purple><bold>🏷 Mã Khuyến Mãi / Creator")
+            .lores(List.of(
+                    "<gray>Mã đang áp dụng: <yellow>{code}",
+                    "<gray>Nhập mã khuyến mãi hoặc mã ủng hộ YouTuber/TikToker",
+                    "",
+                    "<light_purple>➜ Click để nhập mã!"
             ))
             .build();
 

@@ -73,10 +73,21 @@ public class OrderIDService {
 
     /**
      * Gets the next unique ID (thread-safe) and immediately persists it.
+     * In multi-server mode ({@code network-sync-config.yml -> enabled: true}), coordinates globally
+     * via Redis / MySQL so sub-servers sharing one PayOS/SePay account never collide on orderCode.
      *
      * @return the next ID
      */
     public static long getNextId() {
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (plugin != null && plugin.getNetworkSyncService() != null && plugin.getNetworkSyncService().isEnabled()) {
+            long distributed = plugin.getNetworkSyncService().nextDistributedOrderId(counter.get());
+            if (distributed > 0L) {
+                counter.accumulateAndGet(distributed, Math::max);
+                saveCurrent();
+                return distributed;
+            }
+        }
         long next = counter.incrementAndGet();
         saveCurrent();
         return next;

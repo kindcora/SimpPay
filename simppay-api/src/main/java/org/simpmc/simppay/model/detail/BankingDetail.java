@@ -13,6 +13,12 @@ public class BankingDetail implements PaymentDetail {
     private String refID;
     private String description;
     private String QRCode;
+    private String couponCode;
+    private String bundleId;
+
+    public BankingDetail(double amount, String refID, String description, String QRCode) {
+        this(amount, refID, description, QRCode, null, null);
+    }
 
     @Override
     public double getAmount() {

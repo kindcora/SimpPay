@@ -33,6 +33,14 @@ public class Database {
     private final Dao<SPPlayer, UUID> playerDao;
     @Getter
     private final Dao<PlayerData, Integer> playerDataDao;
+    @Getter
+    private final Dao<CouponUsage, UUID> couponUsageDao;
+    @Getter
+    private final Dao<BundlePurchase, UUID> bundlePurchaseDao;
+    @Getter
+    private final Dao<DistributedSessionLock, UUID> sessionLockDao;
+    @Getter
+    private final Dao<NetworkCounter, String> networkCounterDao;
 
     public Database(DatabaseSettings db) throws SQLException {
         this(db, SPPlugin.getInstance() != null ? SPPlugin.getInstance().getDataFolder() : new File("."));
@@ -104,6 +112,10 @@ public class Database {
             TableUtils.createTableIfNotExists(connectionSource, CardPayment.class);
             TableUtils.createTableIfNotExists(connectionSource, PlayerStreakPayment.class);
             TableUtils.createTableIfNotExists(connectionSource, PlayerData.class);
+            TableUtils.createTableIfNotExists(connectionSource, CouponUsage.class);
+            TableUtils.createTableIfNotExists(connectionSource, BundlePurchase.class);
+            TableUtils.createTableIfNotExists(connectionSource, DistributedSessionLock.class);
+            TableUtils.createTableIfNotExists(connectionSource, NetworkCounter.class);
 
             // Idempotently create performance indexes (safe across H2 and MySQL restarts)
             ensureIndex("banking_payments", "idx_banking_payments_player_uuid", "player_uuid");
@@ -111,6 +123,11 @@ public class Database {
             ensureIndex("banking_payments", "idx_banking_payments_ref_id", "ref_id");
             ensureIndex("card_payments", "idx_card_payments_player_uuid", "player_uuid");
             ensureIndex("card_payments", "idx_card_payments_timestamp", "timestamp");
+            ensureIndex("coupon_usages", "idx_coupon_usages_code", "code");
+            ensureIndex("coupon_usages", "idx_coupon_usages_creator", "creator_name");
+            ensureIndex("coupon_usages", "idx_coupon_usages_player_uuid", "player_uuid");
+            ensureIndex("bundle_purchases", "idx_bundle_purchases_player_uuid", "player_uuid");
+            ensureIndex("bundle_purchases", "idx_bundle_purchases_bundle_id", "bundle_id");
 
             // Create the DAOs
             playerDao = DaoManager.createDao(connectionSource, SPPlayer.class);
@@ -118,6 +135,10 @@ public class Database {
             cardDao = DaoManager.createDao(connectionSource, CardPayment.class);
             streakDao = DaoManager.createDao(connectionSource, PlayerStreakPayment.class);
             playerDataDao = DaoManager.createDao(connectionSource, PlayerData.class);
+            couponUsageDao = DaoManager.createDao(connectionSource, CouponUsage.class);
+            bundlePurchaseDao = DaoManager.createDao(connectionSource, BundlePurchase.class);
+            sessionLockDao = DaoManager.createDao(connectionSource, DistributedSessionLock.class);
+            networkCounterDao = DaoManager.createDao(connectionSource, NetworkCounter.class);
         } catch (SQLException | RuntimeException e) {
             dataSource.close();
             throw e;

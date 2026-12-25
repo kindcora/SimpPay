@@ -40,6 +40,7 @@ public class PaymentService {
     private final ConcurrentHashMap<UUID, byte[]> playerBankQRCode = new ConcurrentHashMap<>(); // Store player uuid and VietQR map bytes
     private final Set<UUID> pendingCancelPaymentIds = ConcurrentHashMap.newKeySet();
     private final Set<UUID> terminalClaimedPaymentIds = ConcurrentHashMap.newKeySet();
+    private final Set<String> settledBankingRefIds = ConcurrentHashMap.newKeySet();
 
     public PaymentService() {
         this(new HandlerRegistry());
@@ -97,6 +98,22 @@ public class PaymentService {
             return false;
         }
         return terminalClaimedPaymentIds.add(paymentID);
+    }
+
+    /**
+     * Atomically claims a banking gateway reference ID across all settlement paths
+     * (live polling, cancel recovery, and {@code /simppayadmin reconcile}) so the same
+     * real-money gateway order can NEVER be credited twice in the same JVM even before DB commit finishes.
+     */
+    public boolean tryClaimSettledRefId(String refId) {
+        if (refId == null || refId.isBlank()) {
+            return true;
+        }
+        return settledBankingRefIds.add(refId.trim());
+    }
+
+    public boolean isSettledRefIdClaimed(String refId) {
+        return refId != null && !refId.isBlank() && settledBankingRefIds.contains(refId.trim());
     }
 
     public boolean consumePendingCancel(UUID paymentID) {
@@ -193,14 +210,17 @@ public class PaymentService {
 
         if (lastStatus == PaymentStatus.SUCCESS) {
             // CRITICAL: Player already paid on their bank app before /bank cancel ran!
-            // Claim terminal state and credit them so real money is NEVER lost.
-            if (tryClaimTerminalState(paymentID)) {
+            // Claim both refId and terminal state atomically so real money is credited ONCE and NEVER lost.
+            if (tryClaimSettledRefId(payment.getDetail().getRefID()) && tryClaimTerminalState(paymentID)) {
                 cancelPollingTask(paymentID);
                 payments.remove(paymentID);
                 playerBankingSessionPayment.remove(playerUUID, paymentID);
                 playerBankQRCode.remove(playerUUID);
                 SPPlugin plugin = SPPlugin.getInstance();
                 if (plugin != null) {
+                    if (plugin.getNetworkSyncService() != null) {
+                        plugin.getNetworkSyncService().releaseBankingLock(playerUUID, paymentID);
+                    }
                     plugin.getLogger().info("[SimpPay-Audit] Cancel discovered PAID order " + paymentID
                             + " for player " + playerUUID + " (amount=" + payment.getDetail().getAmount() + "); crediting player.");
                     plugin.getFoliaLib().getScheduler().runNextTick(task ->
@@ -217,6 +237,10 @@ public class PaymentService {
             payments.remove(paymentID);
             playerBankingSessionPayment.remove(playerUUID, paymentID);
             playerBankQRCode.remove(playerUUID);
+            SPPlugin plugin = SPPlugin.getInstance();
+            if (plugin != null && plugin.getNetworkSyncService() != null) {
+                plugin.getNetworkSyncService().releaseBankingLock(playerUUID, paymentID);
+            }
             MessageUtil.debug("[PaymentService-Cancel] Confirmed cancelled " + payment);
             return CancelResult.CANCELLED;
         }

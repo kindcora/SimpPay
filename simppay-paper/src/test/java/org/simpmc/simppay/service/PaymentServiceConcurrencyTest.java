@@ -88,6 +88,42 @@ class PaymentServiceConcurrencyTest {
     }
 
     @Test
+    void tryClaimSettledRefIdAllowsExactlyOneWinnerAcrossConcurrentPaths() throws Exception {
+        PaymentService service = new PaymentService(new HandlerRegistry(null, new StubBankHandler(), NOOP_COINS));
+        String refId = "payos-canonical-link-999";
+        int threads = 32;
+
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch go = new CountDownLatch(1);
+        AtomicInteger winners = new AtomicInteger(0);
+
+        List<Future<?>> futures = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            futures.add(pool.submit(() -> {
+                ready.countDown();
+                try {
+                    go.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                if (service.tryClaimSettledRefId(" " + refId + " ")) {
+                    winners.incrementAndGet();
+                }
+            }));
+        }
+        ready.await();
+        go.countDown();
+        for (Future<?> f : futures) {
+            f.get();
+        }
+        pool.shutdownNow();
+
+        assertEquals(1, winners.get(), "Exactly ONE path (polling/cancel/reconcile) may claim a banking refId");
+        assertTrue(service.isSettledRefIdClaimed(refId));
+    }
+
+    @Test
     void tryRegisterCardSessionBlocksConcurrentSameSerialAndAllowsCleanRetryAfterRelease() throws Exception {
         PaymentService service = new PaymentService(new HandlerRegistry(null, new StubBankHandler(), NOOP_COINS));
         String serial = "1000999888777";

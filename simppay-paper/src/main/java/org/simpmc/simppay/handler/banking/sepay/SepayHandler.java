@@ -110,7 +110,7 @@ public class SepayHandler implements PaymentHandler {
         if (plugin == null || plugin.getDatabaseService() == null || plugin.getDatabaseService().getPaymentLogService() == null) {
             return false;
         }
-        return plugin.getDatabaseService().getPaymentLogService().existsBankingRefId(refId);
+        return plugin.getDatabaseService().getPaymentLogService().existsBankingRefIdOrOrderPrefix(refId);
     }
 
     @Override
@@ -243,6 +243,42 @@ public class SepayHandler implements PaymentHandler {
         return new PaymentResult(PaymentStatus.PENDING, 0, null);
     }
 
+    /**
+     * Authoritative admin reconciliation lookup for an expired or post-restart SePay order code.
+     * Bypasses the in-memory pending map and queries SePay's live recent transactions while preserving
+     * all verification layers (incoming-only, account/VA match, strict order-code boundary match,
+     * persistent DB ref_id deduplication, and underpayment protection).
+     */
+    public PaymentResult reconcileOrder(String rawOrderCode, long minExpectedAmount, BankingDetail detail) {
+        if (isBlank(rawOrderCode) || detail == null) {
+            return new PaymentResult(PaymentStatus.FAILED, 0, null);
+        }
+        String orderCode = rawOrderCode.trim();
+        if (settledOrderCodes.contains(orderCode)) {
+            return new PaymentResult(PaymentStatus.EXIST, 0, null);
+        }
+        if (dbRefExistsCheck != null && dbRefExistsCheck.test(orderCode)) {
+            return new PaymentResult(PaymentStatus.EXIST, 0, null);
+        }
+        SepayConfig config = sepayConfigSupplier.get();
+        if (!isConfigValid(config)) {
+            return new PaymentResult(PaymentStatus.INVALID, 0, null);
+        }
+        FetchResult fetch = fetchRecentTransactions(config, true);
+        if (!fetch.ok()) {
+            return new PaymentResult(PaymentStatus.PENDING, 0, null);
+        }
+        long expected = Math.max(0L, minExpectedAmount);
+        PendingOrder synthetic = new PendingOrder(orderCode, expected, 0L, Long.MAX_VALUE);
+        detail.setAmount((double) expected);
+        detail.setRefID(orderCode);
+        PaymentResult matched = matchOrder(synthetic, detail, config, fetch.transactions());
+        if (matched != null) {
+            return matched;
+        }
+        return new PaymentResult(PaymentStatus.FAILED, 0, null);
+    }
+
     @Override
     public PaymentStatus cancel(Payment payment) {
         if (payment == null || payment.getDetail() == null || isBlank(payment.getDetail().getRefID())) {
@@ -356,11 +392,13 @@ public class SepayHandler implements PaymentHandler {
                 pendingOrders.remove(order.orderCode, order);
 
                 if (tx.amountIn > order.expectedAmount) {
-                    String msg = "SePay OVERPAID transfer for order=" + order.orderCode
-                            + ": expected=" + order.expectedAmount + "đ, received=" + tx.amountIn
-                            + "đ, txId=" + txKey + ". Crediting actual received amount.";
-                    logInfo("[SimpPay-Audit] " + msg);
-                    notifyDiscordAudit(false, "Khách chuyển dư tiền (SePay)", msg);
+                    if (order.expectedAmount > 0L) {
+                        String msg = "SePay OVERPAID transfer for order=" + order.orderCode
+                                + ": expected=" + order.expectedAmount + "đ, received=" + tx.amountIn
+                                + "đ, txId=" + txKey + ". Crediting actual received amount.";
+                        logInfo("[SimpPay-Audit] " + msg);
+                        notifyDiscordAudit(false, "Khách chuyển dư tiền (SePay)", msg);
+                    }
                     if (detail instanceof BankingDetail bankingDetail) {
                         bankingDetail.setAmount((double) tx.amountIn);
                     } else {

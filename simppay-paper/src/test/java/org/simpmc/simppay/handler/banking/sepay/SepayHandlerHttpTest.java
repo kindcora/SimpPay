@@ -476,4 +476,41 @@ class SepayHandlerHttpTest {
         clockMillis.addAndGet(301_000L);
         assertEquals(PaymentStatus.EXPIRED, handler.getTransactionResult(detail2).getStatus());
     }
+
+    @Test
+    void reconcileOrderRecoversLatePaymentAndBlocksDuplicateReconciliation() {
+        long orderTime = clockMillis.get();
+        server.createContext("/v2/transactions", ex -> respond(ex, 200, """
+                {
+                  "status": "success",
+                  "data": [
+                    {
+                      "id": "tx-late-900",
+                      "transaction_date": "%s",
+                      "account_number": "0123456789",
+                      "transfer_type": "in",
+                      "amount_in": 100000,
+                      "amount_out": 0,
+                      "transaction_content": "Chuyen khoan SP000900 cam on"
+                    }
+                  ]
+                }
+                """.formatted(vnTimestamp(orderTime - 600_000L))));
+
+        SepayHandler handler = createHandler();
+        BankingDetail detail = BankingDetail.builder().amount(100_000).build();
+
+        // Even though SP000900 is NOT in pendingOrders (post-restart/post-expiry), reconcileOrder recovers it
+        // Passing expectedAmount=0L adopts actual received amount (100,000 VND) cleanly without spurious overpaid alerts
+        PaymentResult first = handler.reconcileOrder("SP000900", 0L, detail);
+        assertEquals(PaymentStatus.SUCCESS, first.getStatus());
+        assertEquals(100_000, first.getAmount());
+        assertEquals(100_000.0, detail.getAmount());
+        assertEquals("SEPAY:SP000900:tx-late-900", detail.getRefID());
+
+        // Second reconciliation attempt for the same orderCode is rejected as EXIST (no double credit!)
+        BankingDetail secondDetail = BankingDetail.builder().amount(100_000).build();
+        PaymentResult second = handler.reconcileOrder("SP000900", 100_000L, secondDetail);
+        assertEquals(PaymentStatus.EXIST, second.getStatus());
+    }
 }

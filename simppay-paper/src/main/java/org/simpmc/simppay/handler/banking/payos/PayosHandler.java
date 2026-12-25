@@ -194,6 +194,9 @@ public class PayosHandler implements PaymentHandler {
                         + ", amountPaid=" + amountPaid + ", amountRemaining=" + amountRemaining + ", refID=" + detail.getRefID());
                 return new PaymentResult(PaymentStatus.PENDING, (int) Math.min(amountPaid, Integer.MAX_VALUE), res.getData().getCheckoutUrl());
             }
+            if (!isBlank(res.getData().getPaymentLinkId())) {
+                detail.setRefID(res.getData().getPaymentLinkId().trim());
+            }
         }
         return new PaymentResult(paymentStatus, (int) Math.min((long) res.getData().getAmount(), Integer.MAX_VALUE), res.getData().getCheckoutUrl());
     }

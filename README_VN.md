@@ -35,6 +35,19 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
   - Hỗ trợ song song **GUI Menu rương truyền thống** (`menus/bank-menu-config.yml` + các menu lịch sử/thẻ cào), **GUI Dialog mới của Minecraft** (chạy native trên Paper/Purpur/Folia `1.21.7+` & `26.x` cho client Java `1.21.6+`, tích hợp nút chọn mệnh giá + ô nhập số tiền trực tiếp, không phụ thuộc NMS), và **Form Floodgate cho Bedrock** (`BankForm`, `ViewHistoryForm`, `NaptheForm`)
   - Tùy chỉnh chế độ mặc định trong `main-config.yml -> gui-type`: `AUTO` (tự động chọn đẹp nhất theo client), `MENU` (luôn mở Menu rương), `DIALOG` (ưu tiên Dialog mới, tự lùi về `MENU` nếu server/client bản cũ chưa hỗ trợ), hoặc `CHAT`
   - Người chơi có thể chọn nhanh loại giao diện bất kỳ lúc nào qua `/bank menu`, `/bank dialog`, `/lichsunapthe [menu|dialog]`, `/napthe [menu|dialog]`
+- **Cửa hàng Gói Nạp trực tiếp (`bundles-config.yml`):**
+  - Mở bán các gói nạp cố định (Gói Tân Thủ, VIP Tháng, Combo Key...) trực tiếp bằng VietQR trên cả Menu rương, Native Dialog và Form Bedrock (`/bank goi` / `/bank bundle`)
+  - Hỗ trợ giới hạn số lần mua trọn đời hoặc theo chu kỳ ngày (`cooldown-days`), tặng kèm xu + chạy lệnh thưởng, và tự động dự phòng quy đổi xu thường nếu gói bị tắt giữa chừng để không bao giờ mất tiền
+- **Mã khuyến mãi & Mã Creator/Affiliate (`coupon-config.yml`):**
+  - Người chơi nhập mã qua `/bank code <MÃ>` hoặc ngay trong GUI Menu/Dialog/Form để nhận thêm `%` hoặc xu thẳng + lệnh thưởng (kiểm tra hạn dùng, mệnh giá tối thiểu, giới hạn lượt toàn server & từng người)
+  - Ghi nhận doanh số & hoa hồng cho từng YouTuber/TikToker và xem báo cáo bằng `/simppayadmin creator`
+- **Khung Giờ Vàng tự động (`happy-hour-config.yml`) & Chuỗi nạp liên tiếp (`streak-config.yml`):**
+  - Tự động kích hoạt khuyến mãi theo lịch cố định (hỗ trợ cả khung qua đêm `22:00 -> 02:00`) kèm BossBar đếm ngược và thông báo bắt đầu/kết thúc
+  - Theo dõi chuỗi nạp liên tiếp theo ngày giờ Việt Nam (GMT+7) và tự trao thưởng xu/lệnh khi chạm mốc 3, 7, 14, 30 ngày
+- **Công cụ Admin Thống kê, Đối soát & Xuất CSV:**
+  - `/simppayadmin stats` (bảng điều khiển Dialog + chat/console), `/simppayadmin export` (xuất CSV UTF-8 BOM chống formula injection tại `plugins/SimpPay/exports/`), và `/simppayadmin reconcile` (truy vấn trực tiếp PayOS/SePay xác thực đơn quá hạn/lệch, khóa chống cộng trùng tuyệt đối)
+- **Đồng bộ đa cụm server (`network-sync-config.yml`):**
+  - Khóa phiên nạp xuyên cụm bằng **MySQL** (`active_payment_locks`) hoặc **Redis RESP2** thuần Java không cần thư viện ngoài (`SET NX EX` + Lua compare-delete) chống tạo 2 mã QR trùng trên Proxy/Velocity, kèm broadcast thông báo & đồng bộ cache/mốc nạp toàn network
 - **Thông báo Discord Webhook & Cảnh báo sự cố tiền thật (`discord-config.yml`):**
   - Gửi Embed biên lai nạp tiền thành công về Discord qua hàng đợi chạy nền bất đồng bộ (kiểm tra chặt domain HTTPS của Discord, tự retry khi gặp HTTP 429/5xx, không ảnh hưởng TPS)
   - Hỗ trợ kênh `audit-webhook-url` riêng cho Admin nhận cảnh báo `[SimpPay-Audit]` (nạp thiếu/nạp dư, lỗi cộng xu `PlayerPoints`, sai API token SePay, quá hạn polling, tắt server khi còn đơn đang chờ)
@@ -52,7 +65,7 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
    - *(Tùy chọn, cho Bedrock)* [Floodgate](https://geysermc.org/download?project=floodgate)
 2. Tải file `SimpPay-Paper-<version>.jar` tại [Releases](https://github.com/kindcora/SimpPay/releases) và bỏ vào thư mục `plugins/`.
 3. Khởi động server lần đầu để sinh file cấu hình tại `plugins/SimpPay/`.
-4. Chọn cổng ngân hàng trong `banking/banking-config.yml` (`PAYOS` hoặc `SEPAY`), điền thông tin tương ứng tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`, tùy chỉnh `discord-config.yml` và `main-config.yml -> gui-type` nếu muốn, rồi chạy `/simppayadmin reload`.
+4. Chọn cổng ngân hàng trong `banking/banking-config.yml` (`PAYOS` hoặc `SEPAY`), điền thông tin tương ứng tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`, tùy chỉnh `bundles-config.yml`, `coupon-config.yml`, `happy-hour-config.yml`, `streak-config.yml`, `discord-config.yml`, `network-sync-config.yml` và `main-config.yml -> gui-type` nếu muốn, rồi chạy `/simppayadmin reload`.
 
 > **Lưu ý vận hành thực tế:** Hãy bật `debug: true` và test trước một giao dịch nhỏ (ví dụ `10.000đ`) trước khi mở chính thức. Luôn sao lưu đồng bộ file `plugins/SimpPay/last_id.txt` cùng database để tránh trùng mã đơn (`orderCode`).
 
@@ -67,6 +80,8 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 | `/bank` (`/banking`) | Mở giao diện nạp ngân hàng (`AUTO`: Dialog / Menu rương / Bedrock Form) | `simppay.banking` | `true` |
 | `/bank <số tiền>` | Tạo nhanh phiên chuyển khoản VietQR (PayOS / SePay) | `simppay.banking` | `true` |
 | `/bank menu` \| `/bank dialog` | Mở trực tiếp giao diện Menu rương hoặc giao diện Dialog mới | `simppay.banking` | `true` |
+| `/bank goi [id]` (`/bank bundle`) | Mở Cửa hàng Gói Nạp hoặc mua trực tiếp gói theo ID | `simppay.banking` | `true` |
+| `/bank code <mã\|clear>` | Áp dụng hoặc gỡ mã khuyến mãi / mã ủng hộ Creator | `simppay.banking` | `true` |
 | `/bank cancel` | Hủy phiên chuyển khoản ngân hàng đang chờ | `simppay.banking` | `true` |
 | `/lichsunapthe [menu\|dialog]` | Xem lịch sử nạp của bản thân (tự động hoặc chọn loại GUI) | `simppay.lichsunapthe` | `true` |
 | `/napthe [menu\|dialog]` | Mở giao diện nạp thẻ (chỉ khi bật `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
@@ -76,10 +91,13 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 
 | Lệnh | Chức năng | Permission | Mặc định |
 |---|---|---|---|
-| `/simppayadmin reload` | Tải lại cấu hình, cổng thanh toán (khi không có đơn chờ) và mốc nạp | `simppay.admin.reload` | `op` |
-| `/simppayadmin viewhistory` (`/simppayadmin lichsu`) | Xem lịch sử nạp toàn server | `simppay.admin.viewhistory` | `op` |
-| `/simppayadmin viewhistory <tên>` | Xem lịch sử nạp của người chơi chỉ định | `simppay.admin.viewhistory` | `op` |
-| `/simppayadmin deleteplayer <tên>` | Xóa lịch sử nạp của người chơi và tải lại mốc nạp | `simppay.admin.deleteplayer` | `op` |
+| `/simppayadmin reload` | Tải lại cấu hình, cổng thanh toán (khi không có đơn chờ), mốc nạp, Happy Hour & network sync | `simppay.admin.reload` | `op` |
+| `/simppayadmin stats [dialog\|chat]` | Xem bảng thống kê doanh thu, top nạp, gói nạp & lượt dùng mã | `simppay.admin.stats` | `op` |
+| `/simppayadmin reconcile <refId\|orderCode> <tên> [số tiền]` | Truy vấn trực tiếp PayOS/SePay đối soát & bù đơn quá hạn (chặn cộng trùng) | `simppay.admin.reconcile` | `op` |
+| `/simppayadmin export [today\|week\|month\|all\|YYYY-MM-DD YYYY-MM-DD]` | Xuất báo cáo kế toán CSV UTF-8 BOM vào `plugins/SimpPay/exports/` | `simppay.admin.export` | `op` |
+| `/simppayadmin creator [tên\|all]` | Xem thống kê doanh số & hoa hồng mã Creator/Affiliate | `simppay.admin.creator` | `op` |
+| `/simppayadmin viewhistory [tên]` (`/simppayadmin lichsu`) | Xem lịch sử nạp toàn server hoặc của một người chơi | `simppay.admin.viewhistory` | `op` |
+| `/simppayadmin deleteplayer <tên>` | Xóa lịch sử nạp, reset chuỗi nạp của người chơi và tải lại mốc nạp | `simppay.admin.deleteplayer` | `op` |
 | `/simppayadmin reloadservermilestone` | Tải lại mốc nạp toàn server & BossBar | `simppay.admin.reloadservermilestone` | `op` |
 | `/simppayadmin reloadplayermilestone <tên>` | Tải lại mốc nạp của một người chơi | `simppay.admin.reloadplayermilestone` | `op` |
 | `/simppayadmin fakebank <số tiền>` | Giả lập sự kiện nạp chuyển khoản thành công (test) | `simppay.admin.fakebank` | `op` |
@@ -89,22 +107,17 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 
 ## Placeholder
 
-Có thể dùng để tạo bảng xếp hạng top nạp với [ajLeaderboards](https://www.spigotmc.org/resources/ajleaderboards.85548/) hoặc [Topper](https://www.spigotmc.org/resources/topper.101325/). Mọi placeholder dưới đây đều có phiên bản `_formatted` có dấu phân cách hàng nghìn.
+Có thể dùng để tạo bảng xếp hạng top nạp với [ajLeaderboards](https://www.spigotmc.org/resources/ajleaderboards.85548/) hoặc [Topper](https://www.spigotmc.org/resources/topper.101325/). Mọi placeholder tổng nạp dưới đây đều có phiên bản `_formatted` có dấu phân cách hàng nghìn.
 
 | Placeholder | Chức năng |
 |---|---|
-| `%simppay_total%` / `%simppay_total_formatted%` | Tổng nạp mọi thời điểm của người chơi |
-| `%simppay_daily_total%` / `_formatted` | Tổng nạp hôm nay của người chơi |
-| `%simppay_weekly_total%` / `_formatted` | Tổng nạp tuần này của người chơi |
-| `%simppay_monthly_total%` / `_formatted` | Tổng nạp tháng này của người chơi |
-| `%simppay_yearly_total%` / `_formatted` | Tổng nạp năm nay của người chơi |
-| `%simppay_server_total%` / `_formatted` | Tổng nạp mọi thời điểm của toàn server |
-| `%simppay_server_daily_total%` / `_formatted` | Tổng nạp hôm nay của toàn server |
-| `%simppay_server_weekly_total%` / `_formatted` | Tổng nạp tuần này của toàn server |
-| `%simppay_server_monthly_total%` / `_formatted` | Tổng nạp tháng này của toàn server |
-| `%simppay_server_yearly_total%` / `_formatted` | Tổng nạp năm nay của toàn server |
-| `%simppay_bank_total%` / `_formatted` | Tổng nạp qua chuyển khoản ngân hàng toàn server |
-| `%simppay_card_total%` / `_formatted` | Tổng nạp qua thẻ cào toàn server |
+| `%simppay_total%` / `%simppay_daily_total%` / `_weekly_` / `_monthly_` / `_yearly_` | Tổng nạp của người chơi (hỗ trợ `_formatted`) |
+| `%simppay_server_total%` / `_daily_` / `_weekly_` / `_monthly_` / `_yearly_` | Tổng nạp toàn server (hỗ trợ `_formatted`) |
+| `%simppay_bank_total%` / `%simppay_card_total%` | Tổng nạp qua ngân hàng hoặc thẻ cào toàn server (hỗ trợ `_formatted`) |
+| `%simppay_streak%` / `%simppay_streak_next_milestone%` / `%simppay_streak_remaining%` | Chuỗi nạp liên tiếp hiện tại & số ngày tới mốc thưởng kế tiếp |
+| `%simppay_active_code%` | Mã khuyến mãi / mã Creator người chơi đang áp dụng |
+| `%simppay_happy_hour_active%` / `_name%` / `_percent%` / `_remaining%` | Trạng thái Khung Giờ Vàng, tên khung, % thưởng và thời gian còn lại |
+| `%simppay_promo_percent%` | Tổng % khuyến mãi đang hiệu lực (khuyến mãi tay + Giờ Vàng) |
 
 ---
 
@@ -112,15 +125,20 @@ Có thể dùng để tạo bảng xếp hạng top nạp với [ajLeaderboards]
 
 ```text
 plugins/SimpPay/
+├── bundles-config.yml
 ├── coins-config.yml
+├── coupon-config.yml
 ├── database-config.yml
 ├── discord-config.yml
+├── happy-hour-config.yml
 ├── last_id.txt
 ├── main-config.yml
 ├── message-config.yml
 ├── moc-nap-config.yml
 ├── moc-nap-server-config.yml
 ├── naplandau-config.yml
+├── network-sync-config.yml
+├── streak-config.yml
 ├── banking/
 │   ├── banking-config.yml
 │   ├── payos/
@@ -131,6 +149,8 @@ plugins/SimpPay/
 │   ├── card-config.yml
 │   └── thesieutoc/
 │       └── thesieutoc-config.yml
+├── exports/
+│   └── simppay-export-*.csv
 └── menus/
     ├── bank-menu-config.yml
     ├── card-list-menu-config.yml
@@ -141,13 +161,12 @@ plugins/SimpPay/
     └── server-payment-history-menu-config.yml
 ```
 
-- Chọn kiểu giao diện `gui-type: AUTO | MENU | DIALOG | CHAT` tại `main-config.yml` và tùy chỉnh mệnh giá menu rương tại `menus/bank-menu-config.yml`
-- Cấu hình thông báo giao dịch & cảnh báo `[SimpPay-Audit]` về Discord tại `discord-config.yml`
-- Chọn `bank-api: PAYOS` hoặc `bank-api: SEPAY` trong `banking/banking-config.yml`
-- Điền API Key tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`
+- Chọn kiểu giao diện `gui-type: AUTO | MENU | DIALOG | CHAT` tại `main-config.yml` và tùy chỉnh menu rương tại `menus/bank-menu-config.yml`
+- Cấu hình Gói Nạp tại `bundles-config.yml`, Mã giảm giá/Creator tại `coupon-config.yml`, Giờ Vàng tại `happy-hour-config.yml`, và Chuỗi nạp tại `streak-config.yml`
+- Cấu hình đồng bộ đa cụm MySQL/Redis tại `network-sync-config.yml` và thông báo Discord / `[SimpPay-Audit]` tại `discord-config.yml`
+- Chọn `bank-api: PAYOS` hoặc `bank-api: SEPAY` trong `banking/banking-config.yml` và điền API Key tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`
 - Cấu hình tỷ lệ quy đổi xu, khuyến mãi & lệnh thưởng nạp bank (`bank-global-commands`, `bank-amount-commands`) tại `coins-config.yml`
 - Cấu hình H2 hoặc MySQL 8+ (`mysql-params`) tại `database-config.yml`
-- Mốc nạp tích lũy nằm ở `moc-nap-config.yml`, `moc-nap-server-config.yml` và thưởng nạp lần đầu tại `naplandau-config.yml`
 
 ---
 

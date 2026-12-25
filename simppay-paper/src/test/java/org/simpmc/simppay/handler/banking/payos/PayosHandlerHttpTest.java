@@ -331,4 +331,29 @@ class PayosHandlerHttpTest {
         assertNull(paymentService.getPlayerBankingSessionPayment().get(playerUuid));
         assertFalse(paymentService.getPollingPayments().containsKey(paymentId));
     }
+
+    @Test
+    void reconcileByNumericOrderCodeCanonicalizesRefIdToPaymentLinkId() {
+        server.createContext("/v2/payment-requests/3000000777", ex ->
+                respond(ex, 200, """
+                        {
+                          "code": "00",
+                          "data": {
+                            "id": "canonical-payos-link-777",
+                            "orderCode": 3000000777,
+                            "amount": 50000,
+                            "amountPaid": 50000,
+                            "amountRemaining": 0,
+                            "status": "PAID"
+                          }
+                        }
+                        """)
+        );
+
+        BankingDetail detail = BankingDetail.builder().amount(0).refID("3000000777").build();
+        PaymentResult result = createHandler().getTransactionResult(detail);
+        assertEquals(PaymentStatus.SUCCESS, result.getStatus());
+        assertEquals(50000, result.getAmount());
+        assertEquals("canonical-payos-link-777", detail.getRefID());
+    }
 }

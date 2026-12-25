@@ -1,0 +1,350 @@
+package org.simpmc.simppay.service;
+
+import com.j256.ormlite.dao.Dao;
+import org.simpmc.simppay.config.ConfigManager;
+import org.simpmc.simppay.config.types.CouponConfig;
+import org.simpmc.simppay.database.entities.CouponUsage;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+
+/**
+ * Manages promo coupons & creator/affiliate referral codes with DB-backed usage limits,
+ * idempotent redemption recording per paymentID, and creator commission reporting.
+ */
+public class CouponService {
+    private static final DateTimeFormatter EXPIRY_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+
+    public record ValidationResult(
+            boolean valid,
+            String normalizedCode,
+            CouponConfig.CouponEntry entry,
+            String errorMessage
+    ) {
+        public static ValidationResult ok(String code, CouponConfig.CouponEntry entry) {
+            return new ValidationResult(true, code, entry, null);
+        }
+
+        public static ValidationResult fail(String message) {
+            return new ValidationResult(false, null, null, message);
+        }
+    }
+
+    public record RedemptionResult(
+            boolean applied,
+            String code,
+            String creatorName,
+            long bonusCoins,
+            double commissionVnd,
+            List<String> bonusCommands
+    ) {
+        public static RedemptionResult none() {
+            return new RedemptionResult(false, null, null, 0L, 0.0, Collections.emptyList());
+        }
+    }
+
+    public record CreatorSummary(
+            String creatorName,
+            long usesCount,
+            double totalRevenueVnd,
+            double totalCommissionVnd,
+            long totalBonusCoins
+    ) {
+    }
+
+    private final Dao<CouponUsage, UUID> usageDao;
+    private final Supplier<CouponConfig> configSupplier;
+    private final ConcurrentHashMap<UUID, String> activePlayerCodes = new ConcurrentHashMap<>();
+
+    public CouponService(Dao<CouponUsage, UUID> usageDao) {
+        this(usageDao, () -> ConfigManager.getInstance() != null
+                ? ConfigManager.getInstance().getConfig(CouponConfig.class)
+                : null);
+    }
+
+    public CouponService(Dao<CouponUsage, UUID> usageDao, Supplier<CouponConfig> configSupplier) {
+        this.usageDao = usageDao;
+        this.configSupplier = configSupplier;
+    }
+
+    public String getActiveCode(UUID playerUUID) {
+        return playerUUID != null ? activePlayerCodes.get(playerUUID) : null;
+    }
+
+    public void clearActiveCode(UUID playerUUID) {
+        if (playerUUID != null) {
+            activePlayerCodes.remove(playerUUID);
+        }
+    }
+
+    /**
+     * Validates and binds a coupon/creator code to the player's next deposit session.
+     * Passing amountVnd <= 0 skips the minAmount check (so a player can apply a code before picking an amount).
+     */
+    public ValidationResult selectCodeForPlayer(UUID playerUUID, String rawCode) {
+        return selectCodeForPlayer(playerUUID, rawCode, 0.0, ZonedDateTime.now());
+    }
+
+    public ValidationResult selectCodeForPlayer(UUID playerUUID, String rawCode, double previewAmountVnd, ZonedDateTime now) {
+        ValidationResult validation = validate(playerUUID, rawCode, previewAmountVnd, now);
+        if (validation.valid() && playerUUID != null) {
+            if (activePlayerCodes.size() > 5_000) {
+                activePlayerCodes.keySet().removeIf(uid -> {
+                    try {
+                        return org.bukkit.Bukkit.getServer() != null && org.bukkit.Bukkit.getPlayer(uid) == null;
+                    } catch (Throwable ignored) {
+                        return false;
+                    }
+                });
+            }
+            activePlayerCodes.put(playerUUID, validation.normalizedCode());
+        }
+        return validation;
+    }
+
+    public ValidationResult validate(UUID playerUUID, String rawCode, double amountVnd) {
+        return validate(playerUUID, rawCode, amountVnd, ZonedDateTime.now());
+    }
+
+    public ValidationResult validate(UUID playerUUID, String rawCode, double amountVnd, ZonedDateTime now) {
+        CouponConfig cfg = configSupplier != null ? configSupplier.get() : null;
+        if (cfg == null || !cfg.enabled) {
+            return ValidationResult.fail("<color:#ff5555>Hệ thống mã khuyến mãi hiện đang tạm tắt!");
+        }
+        if (rawCode == null || rawCode.isBlank()) {
+            return ValidationResult.fail("<color:#ff5555>Vui lòng nhập mã khuyến mãi hợp lệ!");
+        }
+        Map.Entry<String, CouponConfig.CouponEntry> found = cfg.findCode(rawCode);
+        if (found == null || found.getValue() == null || !found.getValue().isEnabled()) {
+            return ValidationResult.fail("<color:#ff5555>Mã <white>" + rawCode.trim().toUpperCase(Locale.ROOT) + " <color:#ff5555>không tồn tại hoặc đã tắt!");
+        }
+        String code = found.getKey();
+        CouponConfig.CouponEntry entry = found.getValue();
+
+        // Expiration check
+        if (entry.getExpiresAt() != null && !entry.getExpiresAt().isBlank()) {
+            try {
+                LocalDateTime expiryLocal = LocalDateTime.parse(entry.getExpiresAt().trim(), EXPIRY_FMT);
+                ZonedDateTime expiryZoned = expiryLocal.atZone(cfg.resolveZoneId());
+                ZonedDateTime checkNow = (now != null ? now : ZonedDateTime.now()).withZoneSameInstant(cfg.resolveZoneId());
+                if (checkNow.isAfter(expiryZoned)) {
+                    return ValidationResult.fail("<color:#ff5555>Mã <white>" + code + " <color:#ff5555>đã hết hạn sử dụng!");
+                }
+            } catch (Exception ignored) {
+                // Invalid date format -> treat as expired for safety
+                return ValidationResult.fail("<color:#ff5555>Mã <white>" + code + " <color:#ff5555>có định dạng hạn sử dụng không hợp lệ!");
+            }
+        }
+
+        // Minimum amount check (when deposit amount is known)
+        if (amountVnd > 0.0 && entry.getMinAmount() > 0L && Math.round(amountVnd) < entry.getMinAmount()) {
+            return ValidationResult.fail("<color:#ff5555>Mã <white>" + code + " <color:#ff5555>chỉ áp dụng cho giao dịch tối thiểu <yellow>"
+                    + String.format("%,dđ", entry.getMinAmount()) + "<color:#ff5555>!");
+        }
+
+        // DB usage limits
+        if (usageDao != null) {
+            try {
+                if (entry.getMaxTotalUses() > 0) {
+                    long totalUses = usageDao.queryBuilder().where().eq("code", code).countOf();
+                    if (totalUses >= entry.getMaxTotalUses()) {
+                        return ValidationResult.fail("<color:#ff5555>Mã <white>" + code + " <color:#ff5555>đã hết lượt sử dụng toàn server!");
+                    }
+                }
+                if (playerUUID != null && entry.getMaxUsesPerPlayer() > 0) {
+                    long playerUses = usageDao.queryBuilder().where()
+                            .eq("code", code).and()
+                            .eq("player_uuid", playerUUID).countOf();
+                    if (playerUses >= entry.getMaxUsesPerPlayer()) {
+                        return ValidationResult.fail("<color:#ff5555>Bạn đã dùng hết lượt cho mã <white>" + code + "<color:#ff5555>!");
+                    }
+                }
+            } catch (SQLException e) {
+                e.printStackTrace();
+                return ValidationResult.fail("<color:#ff5555>Không thể kiểm tra lượt sử dụng mã lúc này, vui lòng thử lại!");
+            }
+        }
+
+        return ValidationResult.ok(code, entry);
+    }
+
+    public static long computeBonusCoins(long baseCoins, CouponConfig.CouponEntry entry) {
+        if (entry == null) {
+            return 0L;
+        }
+        long pctBonus = 0L;
+        if (baseCoins > 0L && Double.isFinite(entry.getBonusPercent()) && entry.getBonusPercent() > 0.0) {
+            pctBonus = BigDecimal.valueOf(baseCoins)
+                    .multiply(BigDecimal.valueOf(entry.getBonusPercent()))
+                    .divide(BigDecimal.valueOf(100L), 10, RoundingMode.HALF_UP)
+                    .longValue();
+        }
+        long flatBonus = Math.max(0L, entry.getBonusCoins());
+        return Math.max(0L, pctBonus + flatBonus);
+    }
+
+    public static double computeCommissionVnd(double amountVnd, CouponConfig.CouponEntry entry) {
+        if (entry == null || !entry.isCreatorCode() || !Double.isFinite(amountVnd) || amountVnd <= 0.0) {
+            return 0.0;
+        }
+        if (!Double.isFinite(entry.getCreatorCommissionPercent()) || entry.getCreatorCommissionPercent() <= 0.0) {
+            return 0.0;
+        }
+        return BigDecimal.valueOf(amountVnd)
+                .multiply(BigDecimal.valueOf(entry.getCreatorCommissionPercent()))
+                .divide(BigDecimal.valueOf(100L), 2, RoundingMode.HALF_UP)
+                .doubleValue();
+    }
+
+    /**
+     * Atomically validates and records a coupon/creator redemption for a COMPLETED payment.
+     * Idempotent by {@code paymentID} so duplicate calls can never grant duplicate bonuses.
+     */
+    public RedemptionResult redeemOnSuccess(
+            UUID paymentID,
+            UUID playerUUID,
+            String playerName,
+            String rawCode,
+            double paidAmountVnd,
+            long baseCoins
+    ) {
+        return redeemOnSuccess(paymentID, playerUUID, playerName, rawCode, paidAmountVnd, baseCoins, ZonedDateTime.now());
+    }
+
+    public synchronized RedemptionResult redeemOnSuccess(
+            UUID paymentID,
+            UUID playerUUID,
+            String playerName,
+            String rawCode,
+            double paidAmountVnd,
+            long baseCoins,
+            ZonedDateTime now
+    ) {
+        if (paymentID == null || playerUUID == null || rawCode == null || rawCode.isBlank()) {
+            return RedemptionResult.none();
+        }
+        try {
+            if (usageDao != null && usageDao.idExists(paymentID)) {
+                return RedemptionResult.none();
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return RedemptionResult.none();
+        }
+
+        ValidationResult validation = validate(playerUUID, rawCode, paidAmountVnd, now);
+        if (!validation.valid()) {
+            return RedemptionResult.none();
+        }
+        CouponConfig.CouponEntry entry = validation.entry();
+        long bonusCoins = computeBonusCoins(baseCoins, entry);
+        double commissionVnd = computeCommissionVnd(paidAmountVnd, entry);
+        String creator = entry.isCreatorCode() ? entry.getCreatorName().trim() : null;
+        List<String> commands = entry.getBonusCommands() != null
+                ? entry.getBonusCommands().stream().filter(c -> c != null && !c.isBlank()).toList()
+                : Collections.emptyList();
+
+        if (usageDao != null) {
+            try {
+                CouponUsage usage = new CouponUsage(
+                        paymentID,
+                        validation.normalizedCode(),
+                        creator,
+                        playerUUID,
+                        playerName != null ? playerName : playerUUID.toString(),
+                        paidAmountVnd,
+                        bonusCoins,
+                        commissionVnd,
+                        now != null ? now.toInstant().toEpochMilli() : System.currentTimeMillis()
+                );
+                usageDao.create(usage);
+            } catch (SQLException e) {
+                e.printStackTrace();
+                return RedemptionResult.none();
+            }
+        }
+
+        // Clear player's active code if it has a per-player limit and is now exhausted (keep unlimited Creator codes sticky!)
+        if (entry.getMaxUsesPerPlayer() > 0 && usageDao != null) {
+            try {
+                long playerUses = usageDao.queryBuilder().where()
+                        .eq("code", validation.normalizedCode()).and()
+                        .eq("player_uuid", playerUUID).countOf();
+                if (playerUses >= entry.getMaxUsesPerPlayer()) {
+                    activePlayerCodes.remove(playerUUID, validation.normalizedCode());
+                }
+            } catch (SQLException ignored) {
+            }
+        }
+
+        return new RedemptionResult(true, validation.normalizedCode(), creator, bonusCoins, commissionVnd, commands);
+    }
+
+    public List<CreatorSummary> getCreatorSummaries(String filterCreatorName) {
+        if (usageDao == null) {
+            return List.of();
+        }
+        try {
+            List<CouponUsage> all = usageDao.queryForAll();
+            Map<String, double[]> sums = new LinkedHashMap<>();
+            Map<String, long[]> counts = new LinkedHashMap<>();
+            String filterLower = (filterCreatorName != null && !filterCreatorName.isBlank()
+                    && !"all".equalsIgnoreCase(filterCreatorName.trim()))
+                    ? filterCreatorName.trim().toLowerCase(Locale.ROOT)
+                    : null;
+
+            for (CouponUsage u : all) {
+                if (u.getCreatorName() == null || u.getCreatorName().isBlank()) {
+                    continue;
+                }
+                String creator = u.getCreatorName().trim();
+                if (filterLower != null && !creator.toLowerCase(Locale.ROOT).equals(filterLower)) {
+                    continue;
+                }
+                sums.computeIfAbsent(creator, k -> new double[2]);
+                counts.computeIfAbsent(creator, k -> new long[2]);
+                sums.get(creator)[0] += u.getAmountVnd();
+                sums.get(creator)[1] += u.getCommissionVnd();
+                counts.get(creator)[0] += 1L;
+                counts.get(creator)[1] += u.getBonusCoins();
+            }
+
+            List<CreatorSummary> out = new ArrayList<>();
+            for (String creator : sums.keySet()) {
+                double[] s = sums.get(creator);
+                long[] c = counts.get(creator);
+                out.add(new CreatorSummary(creator, c[0], s[0], s[1], c[1]));
+            }
+            out.sort(Comparator.comparingDouble(CreatorSummary::totalRevenueVnd).reversed());
+            return out;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return List.of();
+        }
+    }
+
+    public long getTotalUsageCount() {
+        if (usageDao == null) {
+            return 0L;
+        }
+        try {
+            return usageDao.countOf();
+        } catch (SQLException e) {
+            return 0L;
+        }
+    }
+}

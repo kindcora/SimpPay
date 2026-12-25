@@ -86,18 +86,52 @@ public class CoinsConfig {
         return Math.max(0.0, promoRate);
     }
 
+    public double getEffectivePromoRate() {
+        org.simpmc.simppay.SPPlugin plugin = org.simpmc.simppay.SPPlugin.getInstance();
+        if (plugin != null && plugin.getHappyHourService() != null) {
+            return getEffectivePromoRate(
+                    plugin.getHappyHourService().getActiveBonusRate(),
+                    plugin.getHappyHourService().isStackWithManualPromo()
+            );
+        }
+        return getPromoRate();
+    }
+
+    public double getEffectivePromoRate(double happyHourBonus, boolean stackWithManual) {
+        double manual = getPromoRate();
+        double hh = Double.isFinite(happyHourBonus) ? Math.max(0.0, happyHourBonus) : 0.0;
+        if (hh <= 0.0) {
+            return manual;
+        }
+        if (stackWithManual) {
+            return java.math.BigDecimal.valueOf(manual)
+                    .add(java.math.BigDecimal.valueOf(hh))
+                    .doubleValue();
+        }
+        return Math.max(manual, hh);
+    }
+
     public double getEffectiveBankRatePer1000() {
+        return getEffectiveBankRatePer1000(getEffectivePromoRate());
+    }
+
+    public double getEffectiveBankRatePer1000(double effectivePromo) {
         if (!Double.isFinite(baseBankRate) || baseBankRate <= 0.0) {
             return 0.0;
         }
         double safeExtraRate = Double.isFinite(extraBankRate) ? Math.max(0.0, extraBankRate) : 0.0;
+        double safePromo = Double.isFinite(effectivePromo) ? Math.max(0.0, effectivePromo) : 0.0;
         return java.math.BigDecimal.valueOf(baseBankRate)
                 .add(java.math.BigDecimal.valueOf(safeExtraRate))
-                .add(java.math.BigDecimal.valueOf(getPromoRate()))
+                .add(java.math.BigDecimal.valueOf(safePromo))
                 .doubleValue();
     }
 
     public long calculateCardCoins(CardPrice price) {
+        return calculateCardCoins(price, getEffectivePromoRate());
+    }
+
+    public long calculateCardCoins(CardPrice price, double effectivePromo) {
         if (price == null || cardToCoins == null) {
             return 0L;
         }
@@ -105,22 +139,28 @@ public class CoinsConfig {
         if (baseCoinObj == null || baseCoinObj <= 0L) {
             return 0L;
         }
+        double safePromo = Double.isFinite(effectivePromo) ? Math.max(0.0, effectivePromo) : 0.0;
         java.math.BigDecimal base = java.math.BigDecimal.valueOf(baseCoinObj);
-        java.math.BigDecimal promo = base.multiply(java.math.BigDecimal.valueOf(getPromoRate()));
+        java.math.BigDecimal promo = base.multiply(java.math.BigDecimal.valueOf(safePromo));
         return base.add(promo).longValue();
     }
 
     public long calculateBankCoins(double amountVnd) {
+        return calculateBankCoins(amountVnd, getEffectivePromoRate());
+    }
+
+    public long calculateBankCoins(double amountVnd, double effectivePromo) {
         if (!Double.isFinite(amountVnd) || amountVnd <= 0.0
                 || !Double.isFinite(baseBankRate) || baseBankRate <= 0.0) {
             return 0L;
         }
         double safeExtraRate = Double.isFinite(extraBankRate) ? Math.max(0.0, extraBankRate) : 0.0;
+        double safePromo = Double.isFinite(effectivePromo) ? Math.max(0.0, effectivePromo) : 0.0;
         java.math.BigDecimal units = java.math.BigDecimal.valueOf(amountVnd)
                 .divide(java.math.BigDecimal.valueOf(1000L), 10, java.math.RoundingMode.HALF_UP);
         java.math.BigDecimal base = units.multiply(java.math.BigDecimal.valueOf(baseBankRate));
         java.math.BigDecimal extra = units.multiply(java.math.BigDecimal.valueOf(safeExtraRate));
-        java.math.BigDecimal promo = units.multiply(java.math.BigDecimal.valueOf(getPromoRate()));
+        java.math.BigDecimal promo = units.multiply(java.math.BigDecimal.valueOf(safePromo));
         return base.add(extra).add(promo).longValue();
     }
 

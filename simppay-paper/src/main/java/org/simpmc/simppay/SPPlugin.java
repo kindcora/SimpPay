@@ -24,9 +24,14 @@ import org.simpmc.simppay.menu.PaymentHistoryView;
 import org.simpmc.simppay.menu.ServerPaymentHistoryView;
 import org.simpmc.simppay.menu.card.CardListView;
 import org.simpmc.simppay.menu.card.CardPriceView;
+import org.simpmc.simppay.service.AdminStatsService;
+import org.simpmc.simppay.service.BundleService;
+import org.simpmc.simppay.service.CouponService;
 import org.simpmc.simppay.service.DatabaseService;
 import org.simpmc.simppay.service.DiscordWebhookService;
+import org.simpmc.simppay.service.HappyHourService;
 import org.simpmc.simppay.service.MilestoneService;
+import org.simpmc.simppay.service.NetworkSyncService;
 import org.simpmc.simppay.service.OrderIDService;
 import org.simpmc.simppay.service.PaymentService;
 import org.simpmc.simppay.service.cache.CacheDataService;
@@ -58,6 +63,16 @@ public final class SPPlugin extends JavaPlugin {
     private DatabaseService databaseService;
     @Getter
     private DiscordWebhookService discordWebhookService;
+    @Getter
+    private HappyHourService happyHourService;
+    @Getter
+    private CouponService couponService;
+    @Getter
+    private BundleService bundleService;
+    @Getter
+    private AdminStatsService adminStatsService;
+    @Getter
+    private NetworkSyncService networkSyncService;
     private HookManager hookManager;
     private boolean dev = false;
     @Getter
@@ -97,10 +112,17 @@ public final class SPPlugin extends JavaPlugin {
         }
         databaseService = new DatabaseService(database);
         discordWebhookService = new DiscordWebhookService();
+        couponService = new CouponService(database.getCouponUsageDao());
+        bundleService = new BundleService(database.getBundlePurchaseDao());
+        adminStatsService = new AdminStatsService(databaseService.getPaymentLogService(), bundleService, couponService);
+        happyHourService = new HappyHourService();
+        networkSyncService = new NetworkSyncService(database.getSessionLockDao(), database.getNetworkCounterDao());
         cacheDataService = CacheDataService.getInstance();
         hookManager = new HookManager(this);
         paymentService = new PaymentService();
         milestoneService = new MilestoneService();
+        happyHourService.start(this);
+        networkSyncService.start();
         registerListener();
         commandHandler.onEnable();
         registerInventoryFramework();
@@ -111,6 +133,9 @@ public final class SPPlugin extends JavaPlugin {
         // Plugin shutdown logic
         if (hookManager != null) {
             hookManager.unregister();
+        }
+        if (happyHourService != null) {
+            happyHourService.shutdown();
         }
         if (milestoneService != null) {
             milestoneService.clearAllBossBars();
@@ -143,6 +168,9 @@ public final class SPPlugin extends JavaPlugin {
             });
             paymentService.getPollingTasks().clear();
             paymentService.getPollingPayments().clear();
+        }
+        if (networkSyncService != null) {
+            networkSyncService.shutdown();
         }
         if (discordWebhookService != null) {
             discordWebhookService.shutdown();
@@ -189,6 +217,7 @@ public final class SPPlugin extends JavaPlugin {
         viewFrame = ViewFrame.create(this)
                 .with(
                         new org.simpmc.simppay.menu.bank.BankMenuView(),
+                        new org.simpmc.simppay.menu.bank.BundleMenuView(),
                         new CardListView(),
                         new CardPriceView(),
                         new PaymentHistoryView(),

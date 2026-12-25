@@ -25,6 +25,7 @@ public class CacheDataService {
     private final ConcurrentHashMap<UUID, AtomicLong> playerWeeklyTotalValue = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, AtomicLong> playerMonthlyTotalValue = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, AtomicLong> playerYearlyTotalValue = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, AtomicLong> playerStreakValue = new ConcurrentHashMap<>();
     private final AtomicLong serverTotalValue = new AtomicLong(0);
     private final AtomicLong serverDailyTotalValue = new AtomicLong(0);
     private final AtomicLong serverWeeklyTotalValue = new AtomicLong(0);
@@ -68,6 +69,7 @@ public class CacheDataService {
         playerWeeklyTotalValue.clear();
         playerMonthlyTotalValue.clear();
         playerYearlyTotalValue.clear();
+        playerStreakValue.clear();
         serverTotalValue.set(0);
         serverDailyTotalValue.set(0);
         serverWeeklyTotalValue.set(0);
@@ -87,6 +89,7 @@ public class CacheDataService {
         playerWeeklyTotalValue.remove(playerUUID);
         playerMonthlyTotalValue.remove(playerUUID);
         playerYearlyTotalValue.remove(playerUUID);
+        playerStreakValue.remove(playerUUID);
     }
 
     // Process queue concurrently without duplicates
@@ -120,6 +123,11 @@ public class CacheDataService {
         if (playerUUID == null || plugin == null || plugin.getDatabaseService() == null) {
             return;
         }
+        int streak = plugin.getDatabaseService().getStreakService() != null
+                ? plugin.getDatabaseService().getStreakService().getEffectiveStreak(playerUUID)
+                : 0;
+        setPlayerCachedAmount(playerStreakValue, playerUUID, streak);
+
         SPPlayer player = plugin.getDatabaseService().getPlayerService().findByUuid(playerUUID);
         if (player == null) {
             // Avoid infinite spin for unknown/offline UUIDs; cache 0 so placeholders do not hang

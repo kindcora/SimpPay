@@ -48,7 +48,7 @@ public class PayosResponse {
         @SerializedName(value = "currency", alternate = {"curency"})
         private String currency;
 
-        @SerializedName("paymentLinkId")
+        @SerializedName(value = "paymentLinkId", alternate = {"id"})
         private String paymentLinkId;
 
         @SerializedName("status")

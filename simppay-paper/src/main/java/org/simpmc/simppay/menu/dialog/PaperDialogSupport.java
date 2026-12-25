@@ -261,10 +261,12 @@ public final class PaperDialogSupport {
                                 DialogResponseAccess viewAccess = key -> readResponseText(h, responseView, key);
                                 SPPlugin plugin = SPPlugin.getInstance();
                                 if (plugin != null && plugin.getFoliaLib() != null) {
-                                    plugin.getFoliaLib().getScheduler().runAtEntity(player, task ->
-                                            spec.onClick().accept(viewAccess, player)
-                                    );
-                                } else {
+                                    plugin.getFoliaLib().getScheduler().runAtEntity(player, task -> {
+                                        if (player.isOnline()) {
+                                            spec.onClick().accept(viewAccess, player);
+                                        }
+                                    });
+                                } else if (player.isOnline()) {
                                     spec.onClick().accept(viewAccess, player);
                                 }
                             }

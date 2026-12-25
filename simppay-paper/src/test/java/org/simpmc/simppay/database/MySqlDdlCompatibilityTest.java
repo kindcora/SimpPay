@@ -41,7 +41,11 @@ class MySqlDdlCompatibilityTest {
                 BankingPayment.class,
                 CardPayment.class,
                 PlayerStreakPayment.class,
-                PlayerData.class
+                PlayerData.class,
+                CouponUsage.class,
+                BundlePurchase.class,
+                DistributedSessionLock.class,
+                NetworkCounter.class
         );
 
         for (Class<?> entity : entities) {

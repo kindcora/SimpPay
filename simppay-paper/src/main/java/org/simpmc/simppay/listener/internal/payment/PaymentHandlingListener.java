@@ -113,7 +113,9 @@ public class PaymentHandlingListener implements Listener {
 
                 switch (status) {
                     case SUCCESS -> {
-                        if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
+                        boolean refClaimed = event.getPaymentType() != PaymentType.BANKING
+                                || plugin.getPaymentService().tryClaimSettledRefId(event.getPaymentDetail().getRefID());
+                        if (refClaimed && plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
                             callEventSync(new PaymentSuccessEvent(event.getPayment()));
                         }
                         finishPolling(plugin, paymentID, task);

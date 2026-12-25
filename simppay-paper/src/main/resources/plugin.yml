@@ -27,9 +27,9 @@ commands:
     usage: /napthenhanh <serial> <pin> <amount> <telco>
     permission: simppay.napthenhanh
   banking:
-    description: Bank deposit via VietQR (PayOS / SePay) with Menu & Dialog GUI
+    description: Bank deposit via VietQR (PayOS / SePay) with Menu, Dialog, Bundles & Coupon support
     aliases: [bank]
-    usage: /bank [amount|menu|dialog|cancel]
+    usage: /bank [amount|menu|dialog|goi|code|cancel]
     permission: simppay.banking
   lichsunapthe:
     description: View personal recharge history (Menu / Dialog / Bedrock Form)
@@ -38,7 +38,7 @@ commands:
     permission: simppay.lichsunapthe
   simppayadmin:
     description: SimpPay administration commands
-    usage: /simppayadmin <reload|viewhistory|deleteplayer|reloadservermilestone|reloadplayermilestone|fakebank|fakecard>
+    usage: /simppayadmin <reload|stats|reconcile|export|creator|viewhistory|deleteplayer|reloadservermilestone|reloadplayermilestone|fakebank|fakecard>
     permission: simppay.admin
 permissions:
   simppay.napthe:
@@ -58,6 +58,10 @@ permissions:
     description: Allow access to /simppayadmin commands
     children:
       simppay.admin.reload: true
+      simppay.admin.stats: true
+      simppay.admin.reconcile: true
+      simppay.admin.export: true
+      simppay.admin.creator: true
       simppay.admin.viewhistory: true
       simppay.admin.fakebank: true
       simppay.admin.fakecard: true

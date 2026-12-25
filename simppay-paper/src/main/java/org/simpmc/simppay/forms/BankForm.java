@@ -8,15 +8,20 @@ import org.simpmc.simppay.commands.root.BankingCommand;
 import org.simpmc.simppay.commands.sub.banking.CancelCommand;
 import org.simpmc.simppay.config.ConfigManager;
 import org.simpmc.simppay.config.types.BankingConfig;
+import org.simpmc.simppay.config.types.BundlesConfig;
 import org.simpmc.simppay.config.types.CoinsConfig;
+import org.simpmc.simppay.service.HappyHourService;
 import org.simpmc.simppay.util.FloodgateUtil;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Bedrock / Floodgate Cumulus UI forms for VietQR bank deposits (/bank).
+ * Bedrock / Floodgate Cumulus UI forms for VietQR bank deposits, Bundles, and Coupon/Creator codes.
  */
 public final class BankForm {
     private static final List<Long> FALLBACK_AMOUNTS = List.of(10_000L, 20_000L, 50_000L, 100_000L, 200_000L, 500_000L);
@@ -41,10 +46,36 @@ public final class BankForm {
         boolean hasActiveSession = plugin != null && plugin.getPaymentService() != null
                 && plugin.getPaymentService().getPlayerBankingSessionPayment().containsKey(player.getUniqueId());
 
+        StringBuilder content = new StringBuilder();
+        content.append("§7Cổng: §b").append(provider).append(" §7| Tỷ lệ: §a1.000đ = ").append(rateStr).append(" xu\n");
+        Optional<HappyHourService.ActiveHappyHour> hh = (plugin != null && plugin.getHappyHourService() != null)
+                ? plugin.getHappyHourService().getCurrentActive()
+                : Optional.empty();
+        if (hh.isPresent()) {
+            content.append("§6§l★ GIỜ VÀNG ").append(hh.get().name()).append(" (+").append(hh.get().formattedPercent())
+                    .append("% xu) §7- Còn §e").append(hh.get().formattedRemaining()).append("\n");
+        }
+        long streak = 0L;
+        if (plugin != null && plugin.getCacheDataService() != null) {
+            AtomicLong cached = plugin.getCacheDataService().getPlayerStreakValue().get(player.getUniqueId());
+            if (cached != null) {
+                streak = cached.get();
+            }
+        }
+        String activeCode = (plugin != null && plugin.getCouponService() != null)
+                ? plugin.getCouponService().getActiveCode(player.getUniqueId())
+                : null;
+        if (streak > 0) {
+            content.append("§6Chuỗi nạp: §e").append(streak).append(" ngày\n");
+        }
+        if (activeCode != null && !activeCode.isBlank()) {
+            content.append("§dMã đang áp dụng: §e").append(activeCode).append("\n");
+        }
+        content.append("§7Tối thiểu: §f").append(String.format("%,dđ", minBanking)).append("\n§7Chọn mệnh giá muốn nạp:");
+
         SimpleForm.Builder builder = SimpleForm.builder()
                 .title("SimpPay - Nạp VietQR")
-                .content("§7Cổng: §b" + provider + " §7| Tỷ lệ: §a1.000đ = " + rateStr + " xu\n§7Tối thiểu: §f"
-                        + String.format("%,dđ", minBanking) + "\n§7Chọn mệnh giá muốn nạp:");
+                .content(content.toString());
 
         List<Runnable> actions = new ArrayList<>();
         for (long amt : amounts) {
@@ -52,6 +83,14 @@ public final class BankForm {
             builder.button("§a§l" + String.format("%,dđ", amt) + "\n§e+" + String.format("%,d xu", coins));
             actions.add(() -> BankingCommand.initiateDeposit(player, amt));
         }
+
+        if (plugin != null && plugin.getBundleService() != null && plugin.getBundleService().isEnabled()) {
+            builder.button("§6§lGói Nạp Đặc Biệt\n§7Mua gói Tân Thủ, VIP, Combo Key");
+            actions.add(() -> FloodgateUtil.sendForm(player.getUniqueId(), getBundlesForm(player)));
+        }
+
+        builder.button("§d§lNhập mã khuyến mãi / Creator\n§7" + (activeCode != null ? "Đang dùng: " + activeCode : "Nhận thêm xu bonus"));
+        actions.add(() -> FloodgateUtil.sendForm(player.getUniqueId(), getCouponForm(player, activeCode)));
 
         builder.button("§e§lNhập số tiền khác\n§7Tự nhập số tiền tùy ý");
         actions.add(() -> FloodgateUtil.sendForm(player.getUniqueId(), getCustomAmountForm(player, minBanking)));
@@ -81,6 +120,34 @@ public final class BankForm {
         return builder.build();
     }
 
+    public static SimpleForm getBundlesForm(Player player) {
+        SPPlugin plugin = SPPlugin.getInstance();
+        SimpleForm.Builder builder = SimpleForm.builder()
+                .title("SimpPay - Gói Nạp Đặc Biệt")
+                .content("§7Chọn gói nạp muốn mua bằng VietQR:");
+
+        List<Runnable> actions = new ArrayList<>();
+        if (plugin != null && plugin.getBundleService() != null) {
+            for (Map.Entry<String, BundlesConfig.BundleEntry> entry : plugin.getBundleService().getEnabledBundles().entrySet()) {
+                String bundleId = entry.getKey();
+                BundlesConfig.BundleEntry b = entry.getValue();
+                String cleanName = b.getDisplayName() != null ? b.getDisplayName().replaceAll("<[^>]+>", "") : bundleId;
+                builder.button("§6§l" + cleanName + "\n§a" + String.format("%,dđ", b.getPriceVnd()));
+                actions.add(() -> BankingCommand.initiateBundlePurchase(player, bundleId));
+            }
+        }
+        builder.button("§7← Quay lại");
+        actions.add(() -> FloodgateUtil.sendForm(player.getUniqueId(), getBankForm(player)));
+
+        builder.validResultHandler((form, response) -> {
+            int idx = response.clickedButtonId();
+            if (idx >= 0 && idx < actions.size()) {
+                actions.get(idx).run();
+            }
+        });
+        return builder.build();
+    }
+
     private static CustomForm getCustomAmountForm(Player player, long minBanking) {
         return CustomForm.builder()
                 .title("SimpPay - Nhập Số Tiền")
@@ -90,6 +157,18 @@ public final class BankForm {
                     String raw = res.asInput();
                     String cleaned = raw != null ? raw.replaceAll("[,._\\s]", "") : "";
                     BankingCommand.initiateDepositFromInput(player, cleaned);
+                })
+                .build();
+    }
+
+    private static CustomForm getCouponForm(Player player, String currentCode) {
+        return CustomForm.builder()
+                .title("SimpPay - Mã Khuyến Mãi")
+                .label("§7Nhập mã khuyến mãi hoặc mã Creator (nhập 'clear' để gỡ mã):")
+                .input("Mã khuyến mãi / Creator", "VD: WELCOME10", currentCode != null ? currentCode : "")
+                .validResultHandler((form, res) -> {
+                    String raw = res.asInput();
+                    BankingCommand.applyCouponCode(player, raw != null ? raw.trim() : "");
                 })
                 .build();
     }
