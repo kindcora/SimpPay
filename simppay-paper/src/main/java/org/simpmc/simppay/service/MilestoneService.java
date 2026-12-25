@@ -285,12 +285,12 @@ public class MilestoneService {
         double charged = event.getAmount();
 
         if (spPlayer != null) {
-            evaluatePersonalMilestones(plugin, paymentLogService, spPlayer, event.getPlayerUUID(), charged);
+            evaluatePersonalMilestones(plugin, paymentLogService, spPlayer, event.getPlayerUUID(), event.getPaymentID(), charged);
         }
         evaluateServerMilestones(plugin, paymentLogService, charged);
     }
 
-    private void evaluatePersonalMilestones(SPPlugin plugin, PaymentLogService paymentLogService, SPPlayer spPlayer, UUID playerUUID, double charged) {
+    private void evaluatePersonalMilestones(SPPlugin plugin, PaymentLogService paymentLogService, SPPlayer spPlayer, UUID playerUUID, UUID paymentId, double charged) {
         Map<MilestoneType, Double> cachedPlayerBalances = new EnumMap<>(MilestoneType.class);
         List<MilestoneConfig> completedMilestones = new ArrayList<>();
         long now = System.currentTimeMillis();
@@ -352,14 +352,26 @@ public class MilestoneService {
                 target = Bukkit.getOfflinePlayer(playerUUID);
             }
             OfflinePlayer finalTarget = target;
+            String playerName = spPlayer.getName() != null ? spPlayer.getName()
+                    : (finalTarget.getName() != null ? finalTarget.getName() : playerUUID.toString());
             for (MilestoneConfig config : completedMilestones) {
-                if (config.getCommands() != null) {
-                    for (String command : config.getCommands()) {
-                        plugin.getFoliaLib().getScheduler().runLater(task2 -> {
-                            String formattedCommand = PlaceholderAPI.setPlaceholders(finalTarget, command);
-                            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), formattedCommand);
-                            MessageUtil.debug("Ran " + formattedCommand);
-                        }, 1);
+                if (config.getCommands() != null && !config.getCommands().isEmpty()) {
+                    List<String> expanded = config.getCommands().stream()
+                            .filter(c -> c != null && !c.isBlank())
+                            .toList();
+                    if (plugin.getPendingRewardService() != null) {
+                        String source = "MS_" + (config.getType() != null ? config.getType().name() : "ALL")
+                                + "_" + Math.round(config.amount);
+                        plugin.getPendingRewardService().dispatchOrQueue(
+                                paymentId, playerUUID, playerName, source, expanded);
+                    } else {
+                        for (String command : expanded) {
+                            plugin.getFoliaLib().getScheduler().runLater(task2 -> {
+                                String formattedCommand = PlaceholderAPI.setPlaceholders(finalTarget, command.replace("{player}", playerName));
+                                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), formattedCommand);
+                                MessageUtil.debug("Ran " + formattedCommand);
+                            }, 1);
+                        }
                     }
                 }
                 MessageUtil.debug("Player " + spPlayer.getName() + " completed milestone " + config.amount);

@@ -19,11 +19,13 @@ class CommandAndCompatTest {
         assertTrue(all.contains("dialog"));
         assertTrue(all.contains("goi"));
         assertTrue(all.contains("code"));
+        assertTrue(all.contains("claim"));
         assertTrue(all.contains("cancel"));
         assertTrue(all.contains("50000"));
         assertTrue(all.contains("100000"));
 
         assertEquals(List.of("cancel"), BankingCommand.suggest(new String[]{"ca"}));
+        assertEquals(List.of("claim"), BankingCommand.suggest(new String[]{"cl"}));
         assertEquals(List.of("dialog"), BankingCommand.suggest(new String[]{"di"}));
         assertEquals(List.of("menu"), BankingCommand.suggest(new String[]{"me"}));
         assertEquals(List.of("goi"), BankingCommand.suggest(new String[]{"go"}));
@@ -31,7 +33,7 @@ class CommandAndCompatTest {
         assertTrue(BankingCommand.suggest(new String[]{"50000", ""}).isEmpty());
 
         List<String> custom = BankingCommand.suggest(new String[]{""}, List.of(25000L, 150000L));
-        assertEquals(List.of("menu", "dialog", "goi", "code", "cancel", "25000", "150000"), custom);
+        assertEquals(List.of("menu", "dialog", "goi", "code", "claim", "cancel", "25000", "150000"), custom);
     }
 
     @Test
@@ -61,10 +63,14 @@ class CommandAndCompatTest {
         assertTrue(allSubs.contains("stats"));
         assertTrue(allSubs.contains("export"));
         assertTrue(allSubs.contains("creator"));
+        assertTrue(allSubs.contains("migrateuuid"));
 
         assertEquals(List.of("Alice"), SimpPayAdminCommand.suggest(new String[]{"deleteplayer", "al"}, List.of("Alice", "Bob")));
+        assertEquals(List.of("Alice"), SimpPayAdminCommand.suggest(new String[]{"migrateuuid", "al"}, List.of("Alice", "Bob")));
+        assertEquals(List.of("Bob"), SimpPayAdminCommand.suggest(new String[]{"migrateuuid", "Alice", "b"}, List.of("Alice", "Bob")));
         assertEquals(List.of("Bob"), SimpPayAdminCommand.suggest(new String[]{"lichsu", "b"}, List.of("Alice", "Bob")));
         assertEquals(List.of("Alice"), SimpPayAdminCommand.suggest(new String[]{"reconcile", "SP0001", "al"}, List.of("Alice", "Bob")));
+        assertEquals(List.of("Alice"), SimpPayAdminCommand.suggest(new String[]{"fakebank", "50000", "al"}, List.of("Alice", "Bob")));
         assertTrue(SimpPayAdminCommand.suggest(new String[]{"export", "t"}, List.of()).contains("today"));
         assertTrue(SimpPayAdminCommand.suggest(new String[]{"stats", "d"}, List.of()).contains("dialog"));
         assertEquals(List.of("true"), SimpPayAdminCommand.suggest(new String[]{"fakecard", "t"}, List.of("Alice")));

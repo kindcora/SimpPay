@@ -12,6 +12,9 @@ import java.util.UUID;
 public class CancelCommand {
 
     public static void execute(Player player) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
         SPPlugin plugin = SPPlugin.getInstance();
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         UUID playerUUID = player.getUniqueId();

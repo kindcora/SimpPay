@@ -60,5 +60,17 @@ public class PlayerDataService {
             return playerData.getValue();
         }
     }
+
+    public long countByKeyAndValue(String key, String value) throws SQLException {
+        if (key == null || value == null || value.isBlank()) {
+            return 0L;
+        }
+        return playerDataDao.queryBuilder()
+                .where()
+                .eq("key", key)
+                .and()
+                .eq("value", value)
+                .countOf();
+    }
 }
 

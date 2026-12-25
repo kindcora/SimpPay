@@ -41,6 +41,8 @@ public class Database {
     private final Dao<DistributedSessionLock, UUID> sessionLockDao;
     @Getter
     private final Dao<NetworkCounter, String> networkCounterDao;
+    @Getter
+    private final Dao<PendingReward, UUID> pendingRewardDao;
 
     public Database(DatabaseSettings db) throws SQLException {
         this(db, SPPlugin.getInstance() != null ? SPPlugin.getInstance().getDataFolder() : new File("."));
@@ -116,6 +118,12 @@ public class Database {
             TableUtils.createTableIfNotExists(connectionSource, BundlePurchase.class);
             TableUtils.createTableIfNotExists(connectionSource, DistributedSessionLock.class);
             TableUtils.createTableIfNotExists(connectionSource, NetworkCounter.class);
+            TableUtils.createTableIfNotExists(connectionSource, PendingReward.class);
+
+            // Idempotent schema upgrades for existing v1.0-v1.5 databases (H2 and MySQL 8+)
+            ensureColumn("players", "last_ip_hash", "VARCHAR(64)");
+            ensureColumn("bundle_purchases", "ip_hash", "VARCHAR(64)");
+            ensureColumn("coupon_usages", "ip_hash", "VARCHAR(64)");
 
             // Idempotently create performance indexes (safe across H2 and MySQL restarts)
             ensureIndex("banking_payments", "idx_banking_payments_player_uuid", "player_uuid");
@@ -126,8 +134,12 @@ public class Database {
             ensureIndex("coupon_usages", "idx_coupon_usages_code", "code");
             ensureIndex("coupon_usages", "idx_coupon_usages_creator", "creator_name");
             ensureIndex("coupon_usages", "idx_coupon_usages_player_uuid", "player_uuid");
+            ensureIndex("coupon_usages", "idx_coupon_usages_ip_hash", "ip_hash");
             ensureIndex("bundle_purchases", "idx_bundle_purchases_player_uuid", "player_uuid");
             ensureIndex("bundle_purchases", "idx_bundle_purchases_bundle_id", "bundle_id");
+            ensureIndex("bundle_purchases", "idx_bundle_purchases_ip_hash", "ip_hash");
+            ensureIndex("pending_rewards", "idx_pending_rewards_player_uuid", "player_uuid");
+            ensureIndex("pending_rewards", "idx_pending_rewards_delivered", "delivered");
 
             // Create the DAOs
             playerDao = DaoManager.createDao(connectionSource, SPPlayer.class);
@@ -139,10 +151,43 @@ public class Database {
             bundlePurchaseDao = DaoManager.createDao(connectionSource, BundlePurchase.class);
             sessionLockDao = DaoManager.createDao(connectionSource, DistributedSessionLock.class);
             networkCounterDao = DaoManager.createDao(connectionSource, NetworkCounter.class);
+            pendingRewardDao = DaoManager.createDao(connectionSource, PendingReward.class);
         } catch (SQLException | RuntimeException e) {
             dataSource.close();
             throw e;
         }
+    }
+
+    private void ensureColumn(String tableName, String columnName, String sqlType) {
+        try (Connection conn = dataSource.getConnection()) {
+            if (columnExists(conn, tableName, columnName)) {
+                return;
+            }
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("ALTER TABLE " + tableName + " ADD COLUMN " + columnName + " " + sqlType);
+            }
+        } catch (SQLException e) {
+            SPPlugin plugin = SPPlugin.getInstance();
+            if (plugin != null) {
+                plugin.getLogger().fine("Skipped adding column " + columnName + " on " + tableName + ": " + e.getMessage());
+            }
+        }
+    }
+
+    private boolean columnExists(Connection conn, String tableName, String columnName) throws SQLException {
+        DatabaseMetaData meta = conn.getMetaData();
+        String[] tableCandidates = new String[]{tableName, tableName.toUpperCase()};
+        for (String candidate : tableCandidates) {
+            try (ResultSet rs = meta.getColumns(conn.getCatalog(), null, candidate, null)) {
+                while (rs.next()) {
+                    String existing = rs.getString("COLUMN_NAME");
+                    if (existing != null && existing.equalsIgnoreCase(columnName)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private void ensureIndex(String tableName, String indexName, String columnName) {

@@ -52,6 +52,7 @@ class ConfigSerializationRoundtripTest {
                 MainConfig.class,
                 MessageConfig.class,
                 NetworkSyncConfig.class,
+                SecurityConfig.class,
                 StreakConfig.class,
                 MocNapConfig.class,
                 MocNapServerConfig.class,
@@ -120,6 +121,13 @@ class ConfigSerializationRoundtripTest {
         NetworkSyncConfig netSync = roundtrip(NetworkSyncConfig.class, tempDir.resolve("NetworkSyncConfig.yml"), props);
         assertFalse(netSync.enabled);
         assertEquals("MYSQL", netSync.mode);
+
+        SecurityConfig security = roundtrip(SecurityConfig.class, tempDir.resolve("SecurityConfig.yml"), props);
+        assertTrue(security.requireAuthPluginLogin);
+        assertTrue(security.queueCommandsWhenOfflineOrUnauthenticated);
+        assertTrue(security.consoleOnlySensitiveAdmin);
+        assertTrue(security.blockCreatorSelfReferralSameIp);
+        assertEquals(0, security.maxFirstChargePerIp);
 
         CoinsConfig coins = roundtrip(CoinsConfig.class, tempDir.resolve("CoinsConfig.yml"), props);
         assertEquals(100L, coins.calculateCardCoins(CardPrice._100K));

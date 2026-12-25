@@ -31,4 +31,11 @@ public class BundlePurchase {
 
     @DatabaseField(columnName = "timestamp", canBeNull = false)
     private long timestamp;
+
+    @DatabaseField(columnName = "ip_hash", width = 64)
+    private String ipHash;
+
+    public BundlePurchase(UUID paymentId, String bundleId, UUID playerUUID, String playerName, double priceVnd, long timestamp) {
+        this(paymentId, bundleId, playerUUID, playerName, priceVnd, timestamp, null);
+    }
 }

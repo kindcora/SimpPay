@@ -40,4 +40,21 @@ public class CouponUsage {
 
     @DatabaseField(columnName = "timestamp", canBeNull = false)
     private long timestamp;
+
+    @DatabaseField(columnName = "ip_hash", width = 64)
+    private String ipHash;
+
+    public CouponUsage(
+            UUID paymentId,
+            String code,
+            String creatorName,
+            UUID playerUUID,
+            String playerName,
+            double amountVnd,
+            long bonusCoins,
+            double commissionVnd,
+            long timestamp
+    ) {
+        this(paymentId, code, creatorName, playerUUID, playerName, amountVnd, bonusCoins, commissionVnd, timestamp, null);
+    }
 }

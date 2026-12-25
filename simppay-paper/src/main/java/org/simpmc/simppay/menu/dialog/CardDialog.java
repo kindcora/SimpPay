@@ -35,7 +35,7 @@ public final class CardDialog {
     }
 
     public static boolean openTelcoDialog(Player player) {
-        if (player == null) {
+        if (player == null || !org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
             return false;
         }
         CardConfig cardConfig = ConfigManager.getInstance().getConfig(CardConfig.class);
@@ -128,6 +128,9 @@ public final class CardDialog {
     }
 
     private static void submitCard(Player player, CardType type, CardPrice price, String rawSerial, String rawPin) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
         SPPlugin plugin = SPPlugin.getInstance();
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         String serial = rawSerial != null ? rawSerial.trim() : "";

@@ -148,6 +148,18 @@ public class SuccessHandlingListener implements Listener {
             String appliedCouponCode = null;
             String appliedCreator = null;
 
+            String playerIpHash = null;
+            if (finalTarget instanceof Player onlinePlayer) {
+                playerIpHash = org.simpmc.simppay.util.IpSecurityUtil.resolveTrackedIpHash(onlinePlayer);
+            }
+            if (playerIpHash == null && plugin.getDatabaseService() != null && plugin.getDatabaseService().getPlayerService() != null) {
+                org.simpmc.simppay.database.entities.SPPlayer dbPlayer =
+                        plugin.getDatabaseService().getPlayerService().findByUuid(playerUUID);
+                if (dbPlayer != null) {
+                    playerIpHash = dbPlayer.getLastIpHash();
+                }
+            }
+
             if (event.getPaymentType() == PaymentType.CARD && event.getPaymentDetail() instanceof CardDetail cardDetail) {
                 CardPrice price = cardDetail.getPrice();
                 baseCoins = coinsConfig.calculateCardCoins(price);
@@ -168,14 +180,16 @@ public class SuccessHandlingListener implements Listener {
 
                 if (requestedBundleId != null && !requestedBundleId.isBlank() && plugin.getBundleService() != null) {
                     BundleService bundleService = plugin.getBundleService();
-                    BundleService.BundleCheckResult eligibility = bundleService.checkPurchaseAllowed(playerUUID, requestedBundleId);
+                    BundleService.BundleCheckResult eligibility = bundleService.checkPurchaseAllowed(
+                            playerUUID, playerIpHash, requestedBundleId, System.currentTimeMillis());
                     BundlesConfig.BundleEntry bundle = eligibility.allowed() ? eligibility.bundle() : null;
                     long paidLong = Math.round(paidAmount);
                     if (bundle != null && paidLong >= bundle.getPriceVnd()) {
                         fulfilledBundle = true;
                         appliedBundleId = eligibility.bundleId();
                         appliedBundleName = bundle.getDisplayName() != null ? bundle.getDisplayName() : appliedBundleId;
-                        bundleService.recordPurchase(paymentID, playerUUID, playerName, appliedBundleId, paidAmount);
+                        bundleService.recordPurchase(
+                                paymentID, playerUUID, playerName, appliedBundleId, paidAmount, playerIpHash, System.currentTimeMillis());
 
                         if (bundle.isGiveBaseCoins()) {
                             baseCoins += coinsConfig.calculateBankCoins(bundle.getPriceVnd());
@@ -230,7 +244,7 @@ public class SuccessHandlingListener implements Listener {
                 String couponCode = bankDetail.getCouponCode();
                 if (couponCode != null && !couponCode.isBlank() && plugin.getCouponService() != null) {
                     CouponService.RedemptionResult redemption = plugin.getCouponService().redeemOnSuccess(
-                            paymentID, playerUUID, playerName, couponCode, paidAmount, baseCoins);
+                            paymentID, playerUUID, playerName, playerIpHash, couponCode, paidAmount, baseCoins, java.time.ZonedDateTime.now());
                     if (redemption.applied()) {
                         appliedCouponCode = redemption.code();
                         appliedCreator = redemption.creatorName();
@@ -289,39 +303,48 @@ public class SuccessHandlingListener implements Listener {
                 }
             }
 
-            // 2. Dispatch resolved console commands on global scheduler
+            // 2. Dispatch resolved console commands safely via PendingRewardService (queues if offline or AuthMe unauthenticated)
             if (!commandsToRun.isEmpty()) {
                 long amountLong = Math.round(event.getAmount());
                 String amountFormatted = String.format("%,d", amountLong);
                 String finalBundleId = appliedBundleId != null ? appliedBundleId : "";
                 String finalBundleName = appliedBundleName;
                 String finalCode = appliedCouponCode != null ? appliedCouponCode : "";
-                List<String> finalCmds = List.copyOf(commandsToRun);
-                plugin.getFoliaLib().getScheduler().runLater(t -> {
-                    for (String cmd : finalCmds) {
-                        String expanded = cmd
-                                .replace("{player}", playerName)
+                List<String> expandedCmds = commandsToRun.stream()
+                        .filter(c -> c != null && !c.isBlank())
+                        .map(cmd -> cmd
                                 .replace("{amount}", String.valueOf(amountLong))
                                 .replace("{amount_formatted}", amountFormatted)
                                 .replace("{coins}", String.valueOf(coinsToGive))
                                 .replace("{bundle_id}", finalBundleId)
                                 .replace("{bundle_name}", finalBundleName)
-                                .replace("{code}", finalCode);
-                        String parsed = PlaceholderAPI.setPlaceholders(finalTarget, expanded);
-                        try {
-                            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
-                        } catch (Exception ex) {
-                            plugin.getLogger().severe("[SimpPay-Audit] Command failed for payment=" + paymentID
-                                    + ", player=" + playerName + ", cmd=\"" + parsed + "\": " + ex.getMessage());
-                            if (plugin.getDiscordWebhookService() != null) {
-                                plugin.getDiscordWebhookService().sendAuditError(
-                                        "Lỗi chạy lệnh thưởng sau nạp",
-                                        "Payment: `" + paymentID + "`\nPlayer: `" + playerName + "`\nCommand: `" + parsed + "`\nLỗi: `" + ex.getMessage() + "`"
-                                );
+                                .replace("{code}", finalCode))
+                        .toList();
+                String sourceType = appliedBundleId != null
+                        ? "BUNDLE"
+                        : (event.getPaymentType() == PaymentType.CARD ? "CARD" : "BANK");
+                if (plugin.getPendingRewardService() != null) {
+                    plugin.getPendingRewardService().dispatchOrQueue(
+                            paymentID, playerUUID, playerName, sourceType, expandedCmds);
+                } else {
+                    plugin.getFoliaLib().getScheduler().runLater(t -> {
+                        for (String expanded : expandedCmds) {
+                            String parsed = PlaceholderAPI.setPlaceholders(finalTarget, expanded.replace("{player}", playerName));
+                            try {
+                                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+                            } catch (Exception ex) {
+                                plugin.getLogger().severe("[SimpPay-Audit] Command failed for payment=" + paymentID
+                                        + ", player=" + playerName + ", cmd=\"" + parsed + "\": " + ex.getMessage());
+                                if (plugin.getDiscordWebhookService() != null) {
+                                    plugin.getDiscordWebhookService().sendAuditError(
+                                            "Lỗi chạy lệnh thưởng sau nạp",
+                                            "Payment: `" + paymentID + "`\nPlayer: `" + playerName + "`\nCommand: `" + parsed + "`\nLỗi: `" + ex.getMessage() + "`"
+                                    );
+                                }
                             }
                         }
-                    }
-                }, 1L);
+                    }, 1L);
+                }
             }
 
             // 3. Send Discord receipt

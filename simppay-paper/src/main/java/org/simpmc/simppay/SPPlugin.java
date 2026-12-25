@@ -73,6 +73,10 @@ public final class SPPlugin extends JavaPlugin {
     private AdminStatsService adminStatsService;
     @Getter
     private NetworkSyncService networkSyncService;
+    @Getter
+    private org.simpmc.simppay.service.PendingRewardService pendingRewardService;
+    @Getter
+    private org.simpmc.simppay.service.UuidMigrationService uuidMigrationService;
     private HookManager hookManager;
     private boolean dev = false;
     @Getter
@@ -117,20 +121,73 @@ public final class SPPlugin extends JavaPlugin {
         adminStatsService = new AdminStatsService(databaseService.getPaymentLogService(), bundleService, couponService);
         happyHourService = new HappyHourService();
         networkSyncService = new NetworkSyncService(database.getSessionLockDao(), database.getNetworkCounterDao());
+        pendingRewardService = new org.simpmc.simppay.service.PendingRewardService(database.getPendingRewardDao());
+        uuidMigrationService = new org.simpmc.simppay.service.UuidMigrationService(database);
         cacheDataService = CacheDataService.getInstance();
         hookManager = new HookManager(this);
         paymentService = new PaymentService();
         milestoneService = new MilestoneService();
+        org.simpmc.simppay.hook.AuthGuardHook.init(this, player -> {
+            if (pendingRewardService != null) {
+                pendingRewardService.scheduleAutoDeliver(player);
+            }
+        });
         happyHourService.start(this);
         networkSyncService.start();
         registerListener();
         commandHandler.onEnable();
         registerInventoryFramework();
+        runCrackedServerDiagnostics();
+    }
+
+    private void runCrackedServerDiagnostics() {
+        org.simpmc.simppay.config.types.SecurityConfig secCfg =
+                ConfigManager.getInstance().getConfig(org.simpmc.simppay.config.types.SecurityConfig.class);
+        if (secCfg == null || !secCfg.warnOnCrackedProxyMisconfig) {
+            return;
+        }
+        boolean onlineMode = getServer().getOnlineMode();
+        if (!onlineMode) {
+            getLogger().info("[SimpPay-Security] Server running in OFFLINE/CRACKED mode (online-mode=false). "
+                    + "AuthProvider=" + org.simpmc.simppay.hook.AuthGuardHook.getDetectedProvider()
+                    + ", PendingRewardQueue=" + secCfg.queueCommandsWhenOfflineOrUnauthenticated
+                    + ", ConsoleOnlySensitiveAdmin=" + secCfg.consoleOnlySensitiveAdmin + ".");
+            if ("simppay-change-this-secret-salt".equals(secCfg.ipHashSalt)) {
+                getLogger().warning("[SimpPay-Security] Please set a unique 'ip-hash-salt' in plugins/SimpPay/security-config.yml "
+                        + "(use the exact same salt across all sub-servers if running a multi-server network).");
+            }
+            if (networkSyncService != null && networkSyncService.isEnabled()) {
+                boolean hasBungee = false;
+                boolean hasVelocity = false;
+                try {
+                    File spigotYml = new File(getServer().getWorldContainer(), "spigot.yml");
+                    if (spigotYml.isFile()) {
+                        String content = java.nio.file.Files.readString(spigotYml.toPath());
+                        hasBungee = content.contains("bungeecord: true");
+                    }
+                } catch (Throwable ignored) {
+                }
+                try {
+                    File paperGlobal = new File(getServer().getWorldContainer(), "config/paper-global.yml");
+                    if (paperGlobal.isFile()) {
+                        String content = java.nio.file.Files.readString(paperGlobal.toPath());
+                        hasVelocity = content.contains("velocity:") && content.contains("enabled: true");
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (!hasBungee && !hasVelocity) {
+                    getLogger().warning("[SimpPay-Security] Multi-server network-sync is enabled on an offline-mode server, "
+                            + "but neither BungeeCord nor Velocity forwarding appears enabled in spigot.yml / paper-global.yml! "
+                            + "Ensure proxy forwarding is enabled consistently on all sub-servers so player UUIDs match across servers.");
+                }
+            }
+        }
     }
 
     @Override
     public void onDisable() {
         // Plugin shutdown logic
+        org.simpmc.simppay.hook.AuthGuardHook.reset();
         if (hookManager != null) {
             hookManager.unregister();
         }

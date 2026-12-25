@@ -32,6 +32,9 @@ public class ViewHistoryCommand implements CommandExecutor, TabCompleter {
             MessageUtil.sendMessage(player, "<color:#ff0000>Bạn không có quyền sử dụng lệnh này!");
             return true;
         }
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return true;
+        }
 
         GuiType override = null;
         if (args.length >= 1) {

@@ -31,7 +31,7 @@ public final class BankDialog {
     }
 
     public static boolean openMainDialog(Player player) {
-        if (player == null) {
+        if (player == null || !org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
             return false;
         }
         SPPlugin plugin = SPPlugin.getInstance();

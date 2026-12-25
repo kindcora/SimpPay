@@ -23,7 +23,7 @@ public final class BundleDialog {
     }
 
     public static boolean openBundleList(Player player) {
-        if (player == null) {
+        if (player == null || !org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
             return false;
         }
         SPPlugin plugin = SPPlugin.getInstance();
@@ -96,7 +96,7 @@ public final class BundleDialog {
     }
 
     public static boolean openBundleConfirm(Player player, String bundleId, BundlesConfig.BundleEntry bundle) {
-        if (player == null || bundle == null) {
+        if (player == null || bundle == null || !org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
             return false;
         }
         SPPlugin plugin = SPPlugin.getInstance();

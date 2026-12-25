@@ -112,22 +112,29 @@ public class SuccessDatabaseHandlingListener implements Listener {
             OfflinePlayer finalTarget = target;
             String playerName = finalTarget.getName() != null ? finalTarget.getName() : playerUUID.toString();
             long amountLong = Math.round(event.getAmount());
-            plugin.getFoliaLib().getScheduler().runLater(t -> {
-                for (String cmd : commands) {
-                    String expanded = cmd
-                            .replace("{player}", playerName)
+            List<String> expandedCmds = commands.stream()
+                    .filter(c -> c != null && !c.isBlank())
+                    .map(cmd -> cmd
                             .replace("{streak}", String.valueOf(res.currentStreak()))
                             .replace("{amount}", String.valueOf(amountLong))
-                            .replace("{bonus_coins}", String.valueOf(bonusCoins));
-                    String parsed = PlaceholderAPI.setPlaceholders(finalTarget, expanded);
-                    try {
-                        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
-                    } catch (Exception ex) {
-                        plugin.getLogger().severe("[SimpPay-Audit] Streak command failed for player=" + playerName
-                                + ", streak=" + res.currentStreak() + ", cmd=\"" + parsed + "\": " + ex.getMessage());
+                            .replace("{bonus_coins}", String.valueOf(bonusCoins)))
+                    .toList();
+            if (plugin.getPendingRewardService() != null) {
+                plugin.getPendingRewardService().dispatchOrQueue(
+                        event.getPaymentID(), playerUUID, playerName, "STREAK_" + res.currentStreak(), expandedCmds);
+            } else {
+                plugin.getFoliaLib().getScheduler().runLater(t -> {
+                    for (String expanded : expandedCmds) {
+                        String parsed = PlaceholderAPI.setPlaceholders(finalTarget, expanded.replace("{player}", playerName));
+                        try {
+                            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+                        } catch (Exception ex) {
+                            plugin.getLogger().severe("[SimpPay-Audit] Streak command failed for player=" + playerName
+                                    + ", streak=" + res.currentStreak() + ", cmd=\"" + parsed + "\": " + ex.getMessage());
+                        }
                     }
-                }
-            }, 1L);
+                }, 1L);
+            }
         }
     }
 }

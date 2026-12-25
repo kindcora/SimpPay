@@ -47,10 +47,16 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
 - **Admin Revenue Dashboard, Live Reconciliation & CSV Export:**
   - `/simppayadmin stats` (Native Dialog dashboard + console/chat summary), `/simppayadmin export` (formula-injection-safe UTF-8 BOM CSV in `plugins/SimpPay/exports/`), and `/simppayadmin reconcile` (live PayOS/SePay verification with canonical `ref_id` & `SEPAY:<orderCode>:%` duplicate protection)
 - **Multi-Server Network Sync (`network-sync-config.yml`):**
-  - Cross-server distributed banking locks via **MySQL** (`active_payment_locks`) or zero-dependency pure-Java **Redis RESP2** (`SET NX EX` + Lua compare-delete) to prevent duplicate sessions across proxy sub-servers, plus live Redis Pub/Sub deposit broadcasts and cache/milestone sync
+  - Cross-server distributed banking locks via **MySQL** (`active_payment_locks`) or zero-dependency pure-Java **Redis RESP2** (`SET NX EX` + Lua compare-delete) and cross-server atomic `OrderID` sequences to prevent duplicate sessions/order codes across proxy sub-servers, plus live Redis Pub/Sub deposit broadcasts and cache/milestone sync
+- **Cracked Server (`online-mode=false`) Hardening (`security-config.yml`):**
+  - **AuthGuard (`AuthMeReloaded`, `nLogin`, `OpeNLogin`)**: Zero-dependency reflection guard blocks unauthenticated players from all `/bank`, `/napthe`, `/lichsunapthe`, `/simppayadmin` commands, Chest Menus, Native Dialogs, and Bedrock Forms until `/login` completes
+  - **Durable Offline / Pre-Login Reward Queue (`PendingRewardService` + `/bank claim`)**: Queues console reward commands (Bundles, First-Charge, Streaks, Personal Milestones, Coupons) in DB whenever a player is offline or hasn't finished AuthMe `/login` (preventing AuthMe's `protectInventoryBeforeLogin` from wiping purchased items!) and delivers them atomically (`WHERE delivered = false`) after login
+  - **Anti-Alt IP Guard (Salted SHA-256)**: Optional per-IP purchase/usage limits (`max-purchases-per-ip` for Starter Bundles, `max-uses-per-ip` for Coupons, `max-first-charge-per-ip` for First-Charge), Creator same-name/same-IP self-referral blocking, and `exempt-ips` whitelist
+  - **Case-Safe Cracked Lookup & UUID Migration**: Exact-case priority lookup (rejects ambiguous `Steve` vs `steve` collisions on admin commands) + `/simppayadmin migrateuuid <old> <new>` to merge all payment logs, milestones, streak, bundles, coupons, and pending rewards across UUID changes (e.g. FastLogin cracked-to-premium)
+  - **Sensitive Admin Command Lock**: Locks `fakebank`, `fakecard`, `deleteplayer`, `migrateuuid` (and optionally `reconcile`) to Console or exact-case `sensitive-admin-whitelist` with immediate Discord audit alerts
 - **Discord Webhook Notifications & Real-Money Audit Alerts (`discord-config.yml`):**
   - Sends clean Discord Embed receipts for successful banking/card deposits on a non-blocking bounded background queue (with strict Discord HTTPS host validation and HTTP 429/5xx retry)
-  - Supports an optional separate `audit-webhook-url` for admin-only `[SimpPay-Audit]` incident alerts (underpaid/overpaid transfers, `PlayerPoints.give` failures, invalid SePay API token, polling timeout, and server shutdown with pending payments)
+  - Supports an optional separate `audit-webhook-url` for admin-only `[SimpPay-Audit]` incident alerts (underpaid/overpaid transfers, `PlayerPoints.give` failures, invalid SePay API token, polling timeout, sensitive admin usage/blocks, and server shutdown with pending payments)
 - **Flexible Milestones & Rewards:** Personal & server-wide cumulative milestones by all-time / daily / weekly / monthly / yearly periods with BossBar progress, plus first-charge rewards
 - **Recharge History & Leaderboards:** In-game history menus/dialogs and PlaceholderAPI integration
 
@@ -63,11 +69,12 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
    - [PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
    - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
    - *(Optional, for Bedrock forms)* [Floodgate](https://geysermc.org/download?project=floodgate)
+   - *(Optional, auto-hooked on cracked servers)* `AuthMeReloaded`, `nLogin`, or `OpeNLogin`
 2. Download `SimpPay-Paper-<version>.jar` from [Releases](https://github.com/kindcora/SimpPay/releases) and drop it into your server's `plugins/` folder.
 3. Start the server once to generate configuration files under `plugins/SimpPay/`.
-4. Choose your VietQR banking gateway in `banking/banking-config.yml` (`PAYOS` or `SEPAY`), fill in your credentials in `banking/payos/payos-config.yml` or `banking/sepay/sepay-config.yml`, optionally configure `bundles-config.yml`, `coupon-config.yml`, `happy-hour-config.yml`, `streak-config.yml`, `discord-config.yml`, `network-sync-config.yml`, and `main-config.yml -> gui-type`, then run `/simppayadmin reload`.
+4. Choose your VietQR banking gateway in `banking/banking-config.yml` (`PAYOS` or `SEPAY`), fill in your credentials in `banking/payos/payos-config.yml` or `banking/sepay/sepay-config.yml`, optionally configure `security-config.yml` (set a unique `ip-hash-salt` on cracked servers!), `bundles-config.yml`, `coupon-config.yml`, `happy-hour-config.yml`, `streak-config.yml`, `discord-config.yml`, `network-sync-config.yml`, and `main-config.yml -> gui-type`, then run `/simppayadmin reload`.
 
-> **Production Safety Tip:** Always test with a small amount (e.g., 10,000 VND) with `debug: true` first, and back up `plugins/SimpPay/last_id.txt` together with your database so `orderCode` stays strictly monotonic.
+> **Cracked Server (`online-mode=false`) Checklist:** Enable `preventDifferentCase: true` in AuthMe/nLogin, keep Velocity (`modern`) / BungeeCord forwarding consistent across all sub-servers, set a unique `ip-hash-salt` in `security-config.yml`, and only install SimpPay on gameplay servers (not on AuthLobby/Limbo).
 
 ---
 
@@ -82,6 +89,7 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
 | `/bank menu` \| `/bank dialog` | Explicitly open Chest Menu GUI or Native Dialog GUI | `simppay.banking` | `true` |
 | `/bank goi [id]` (`/bank bundle`) | Browse or buy direct VietQR Bundles | `simppay.banking` | `true` |
 | `/bank code <code\|clear>` | Apply or clear a promo coupon or Creator referral code | `simppay.banking` | `true` |
+| `/bank claim` (`/bank nhanqua`) | Claim queued offline / pre-login / full-inventory payment rewards | `simppay.banking` | `true` |
 | `/bank cancel` | Cancel your active banking session | `simppay.banking` | `true` |
 | `/lichsunapthe [menu\|dialog]` | View your personal recharge history (auto or chosen GUI) | `simppay.lichsunapthe` | `true` |
 | `/napthe [menu\|dialog]` | Open card recharge GUI (when `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
@@ -93,15 +101,16 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
 |---|---|---|---|
 | `/simppayadmin reload` | Reload plugin configs, gateways (when idle), milestones, Happy Hour & network sync | `simppay.admin.reload` | `op` |
 | `/simppayadmin stats [dialog\|chat]` | View live revenue dashboard, top donors, bundle & coupon stats | `simppay.admin.stats` | `op` |
-| `/simppayadmin reconcile <refId\|orderCode> <player> [amount]` | Verify a late/expired order directly with PayOS/SePay and credit safely | `simppay.admin.reconcile` | `op` |
+| `/simppayadmin reconcile <refId\|orderCode> <player\|uuid> [amount]` | Verify a late/expired order directly with PayOS/SePay and credit safely | `simppay.admin.reconcile` | `op` |
 | `/simppayadmin export [today\|week\|month\|all\|YYYY-MM-DD YYYY-MM-DD]` | Export sanitized UTF-8 BOM CSV report to `plugins/SimpPay/exports/` | `simppay.admin.export` | `op` |
 | `/simppayadmin creator [name\|all]` | View Creator/Affiliate code usage, revenue & commission summary | `simppay.admin.creator` | `op` |
+| `/simppayadmin migrateuuid <oldName\|uuid> <newName\|uuid>` | Safely migrate all payment logs, streak, bundles, coupons & rewards to a new UUID *(Console/whitelisted)* | `simppay.admin.migrateuuid` | `op` |
 | `/simppayadmin viewhistory [player]` (`/simppayadmin lichsu`) | View server-wide or player recharge history | `simppay.admin.viewhistory` | `op` |
-| `/simppayadmin deleteplayer <player>` | Reset a player's payment log, streak, and reload milestones | `simppay.admin.deleteplayer` | `op` |
+| `/simppayadmin deleteplayer <player\|uuid>` | Reset a player's payment log, streak, bundles, coupons & pending rewards *(Console/whitelisted)* | `simppay.admin.deleteplayer` | `op` |
 | `/simppayadmin reloadservermilestone` | Reload server milestones and bossbars | `simppay.admin.reloadservermilestone` | `op` |
 | `/simppayadmin reloadplayermilestone <player>` | Reload a player's personal milestones | `simppay.admin.reloadplayermilestone` | `op` |
-| `/simppayadmin fakebank <amount>` | Trigger a simulated banking success event (testing) | `simppay.admin.fakebank` | `op` |
-| `/simppayadmin fakecard <wrongPrice>` | Trigger a simulated card success event (testing) | `simppay.admin.fakecard` | `op` |
+| `/simppayadmin fakebank <amount> [player]` | Trigger a simulated banking success event *(Console/whitelisted)* | `simppay.admin.fakebank` | `op` |
+| `/simppayadmin fakecard <wrongPrice> [player]` | Trigger a simulated card success event *(Console/whitelisted)* | `simppay.admin.fakecard` | `op` |
 
 ---
 
@@ -116,6 +125,7 @@ Compatible with leaderboard plugins such as [ajLeaderboards](https://www.spigotm
 | `%simppay_bank_total%` / `%simppay_card_total%` | Server-wide totals by banking or scratch cards (`_formatted` supported) |
 | `%simppay_streak%` / `%simppay_streak_next_milestone%` / `%simppay_streak_remaining%` | Player's active consecutive daily recharge streak & next reward |
 | `%simppay_active_code%` | Player's currently active coupon or Creator code |
+| `%simppay_pending_rewards%` | Number of unclaimed queued offline/pre-login reward commands |
 | `%simppay_happy_hour_active%` / `_name%` / `_percent%` / `_remaining%` | Live Happy Hour status, window name, bonus %, and remaining countdown |
 | `%simppay_promo_percent%` | Effective combined promo percentage (manual promo + Happy Hour) |
 
@@ -138,6 +148,7 @@ plugins/SimpPay/
 ├── moc-nap-server-config.yml
 ├── naplandau-config.yml
 ├── network-sync-config.yml
+├── security-config.yml
 ├── streak-config.yml
 ├── banking/
 │   ├── banking-config.yml
@@ -161,6 +172,7 @@ plugins/SimpPay/
     └── server-payment-history-menu-config.yml
 ```
 
+- Configure Cracked Server Hardening (AuthMe/nLogin guard, offline reward queue, Anti-Alt IP limits, console-only sensitive admin lock) in `security-config.yml`
 - Select `gui-type: AUTO | MENU | DIALOG | CHAT` in `main-config.yml` and customize chest deposit presets in `menus/bank-menu-config.yml`
 - Configure VietQR Bundles in `bundles-config.yml`, Coupons/Creator codes in `coupon-config.yml`, Happy Hour schedules in `happy-hour-config.yml`, and daily Streaks in `streak-config.yml`
 - Configure multi-server MySQL/Redis sync in `network-sync-config.yml` and Discord transaction receipts / `[SimpPay-Audit]` alerts in `discord-config.yml`

@@ -1,16 +1,35 @@
 package org.simpmc.simppay.service.database;
 
 import com.j256.ormlite.dao.Dao;
+import com.j256.ormlite.stmt.SelectArg;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.database.entities.SPPlayer;
+import org.simpmc.simppay.util.IpSecurityUtil;
 
 import java.sql.SQLException;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 public class PlayerService {
+
+    public record PlayerLookupResult(SPPlayer player, boolean ambiguous, List<SPPlayer> candidates) {
+        public static PlayerLookupResult notFound() {
+            return new PlayerLookupResult(null, false, Collections.emptyList());
+        }
+
+        public static PlayerLookupResult found(SPPlayer player, List<SPPlayer> allCandidates) {
+            return new PlayerLookupResult(player, false, allCandidates != null ? allCandidates : List.of(player));
+        }
+
+        public static PlayerLookupResult ambiguous(List<SPPlayer> candidates) {
+            return new PlayerLookupResult(null, true, candidates);
+        }
+    }
 
     private final Dao<SPPlayer, UUID> playerDao;
 
@@ -50,17 +69,33 @@ public class PlayerService {
         if (existing != null) {
             return existing;
         }
-        Player online = Bukkit.getPlayer(uuid);
+        Player online = null;
+        try {
+            if (Bukkit.getServer() != null) {
+                online = Bukkit.getPlayer(uuid);
+            }
+        } catch (Throwable ignored) {
+        }
         String name;
+        String ipHash = null;
         if (online != null) {
             name = online.getName();
+            ipHash = IpSecurityUtil.resolveTrackedIpHash(online);
         } else {
-            OfflinePlayer offline = Bukkit.getOfflinePlayer(uuid);
-            name = offline.getName() != null ? offline.getName() : uuid.toString();
+            String offlineName = null;
+            try {
+                if (Bukkit.getServer() != null) {
+                    OfflinePlayer offline = Bukkit.getOfflinePlayer(uuid);
+                    offlineName = offline.getName();
+                }
+            } catch (Throwable ignored) {
+            }
+            name = offlineName != null ? offlineName : uuid.toString();
         }
         SPPlayer created = new SPPlayer();
         created.setUuid(uuid);
         created.setName(name);
+        created.setLastIpHash(ipHash);
         try {
             playerDao.createOrUpdate(created);
             return created;
@@ -71,21 +106,78 @@ public class PlayerService {
     }
 
     /**
-     * Finds a SPPlayer entity by name.
+     * Finds all SPPlayer rows matching {@code name} case-insensitively (works identically on H2 and MySQL).
+     */
+    public List<SPPlayer> findAllByNameIgnoreCase(String name) {
+        if (name == null || name.isBlank()) {
+            return Collections.emptyList();
+        }
+        String trimmed = name.trim();
+        try {
+            return playerDao.queryBuilder()
+                    .where()
+                    .raw("LOWER(name) = ?", new SelectArg(com.j256.ormlite.field.SqlType.STRING, trimmed.toLowerCase(Locale.ROOT)))
+                    .query();
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * Cracked-server safe lookup accepting either a UUID string or a player name.
+     * Prefers an exact-case match when multiple case-variant offline accounts exist (e.g. {@code Minh} vs {@code minh}),
+     * and reports {@code ambiguous = true} with all candidate UUIDs if the input cannot uniquely select one account.
+     */
+    public PlayerLookupResult findByNameOrUuid(String input) {
+        if (input == null || input.isBlank()) {
+            return PlayerLookupResult.notFound();
+        }
+        String trimmed = input.trim();
+        // 1. Direct UUID lookup
+        try {
+            UUID parsedUuid = UUID.fromString(trimmed);
+            SPPlayer byUuid = findByUuid(parsedUuid);
+            return byUuid != null ? PlayerLookupResult.found(byUuid, List.of(byUuid)) : PlayerLookupResult.notFound();
+        } catch (IllegalArgumentException ignored) {
+        }
+
+        // 2. Case-insensitive query across H2 & MySQL, prioritizing exact-case match
+        List<SPPlayer> matches = findAllByNameIgnoreCase(trimmed);
+        if (matches.isEmpty()) {
+            return PlayerLookupResult.notFound();
+        }
+        if (matches.size() == 1) {
+            return PlayerLookupResult.found(matches.get(0), matches);
+        }
+
+        List<SPPlayer> exactMatches = matches.stream()
+                .filter(p -> trimmed.equals(p.getName()))
+                .toList();
+        if (exactMatches.size() == 1) {
+            return PlayerLookupResult.found(exactMatches.get(0), matches);
+        }
+        return PlayerLookupResult.ambiguous(matches);
+    }
+
+    /**
+     * Finds a SPPlayer entity by name (exact-case preferred, case-insensitive fallback across H2 & MySQL).
      *
      * @param name the name of the player to find
      * @return the matching SPPlayer entity, or null if not found
      */
     public SPPlayer findByName(String name) {
-        if (name == null) {
+        if (name == null || name.isBlank()) {
             return null;
         }
-        try {
-            return playerDao.queryBuilder().where().eq("name", name).queryForFirst();
-        } catch (SQLException e) {
-            e.printStackTrace();
-            return null;
+        PlayerLookupResult res = findByNameOrUuid(name);
+        if (res.player() != null) {
+            return res.player();
         }
+        if (res.ambiguous() && !res.candidates().isEmpty()) {
+            return res.candidates().get(0);
+        }
+        return null;
     }
 
     /**
@@ -100,7 +192,8 @@ public class PlayerService {
 
     /**
      * Creates a new SPPlayer entity in the database if it doesn't already exist.
-     * If the SPPlayer already exists, it will update the stored name.
+     * If the SPPlayer already exists, it updates the stored name and refreshes {@code lastIpHash}
+     * (preserving the previous {@code lastIpHash} if the current connection IP is exempt or unavailable).
      *
      * @param player the player interface (contains UUID, name, etc.)
      */
@@ -109,7 +202,19 @@ public class PlayerService {
             return;
         }
         try {
-            playerDao.createOrUpdate(new SPPlayer(player));
+            SPPlayer existing = findByUuid(player.getUniqueId());
+            String ipHash = IpSecurityUtil.resolveTrackedIpHash(player);
+            if (existing != null) {
+                existing.setName(player.getName());
+                if (ipHash != null && !ipHash.isBlank()) {
+                    existing.setLastIpHash(ipHash);
+                }
+                playerDao.update(existing);
+            } else {
+                SPPlayer created = new SPPlayer(player);
+                created.setLastIpHash(ipHash);
+                playerDao.create(created);
+            }
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -128,6 +233,10 @@ public class PlayerService {
             SPPlayer existing = findByUuid(player.getUniqueId());
             if (existing != null) {
                 existing.setName(player.getName());
+                String ipHash = IpSecurityUtil.resolveTrackedIpHash(player);
+                if (ipHash != null && !ipHash.isBlank()) {
+                    existing.setLastIpHash(ipHash);
+                }
                 playerDao.update(existing);
             }
         } catch (SQLException e) {
@@ -178,4 +287,3 @@ public class PlayerService {
         }
     }
 }
-

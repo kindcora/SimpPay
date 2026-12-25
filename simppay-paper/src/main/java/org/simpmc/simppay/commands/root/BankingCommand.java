@@ -51,6 +51,9 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             MessageUtil.sendMessage(player, "<color:#ff0000>Bạn không có quyền sử dụng lệnh này!");
             return true;
         }
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return true;
+        }
 
         if (args.length == 0) {
             openBankGui(player, label, null);
@@ -61,6 +64,15 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
         switch (arg0) {
             case "cancel" -> {
                 CancelCommand.execute(player);
+                return true;
+            }
+            case "claim", "nhanqua", "pending" -> {
+                SPPlugin plugin = SPPlugin.getInstance();
+                if (plugin == null || plugin.getPendingRewardService() == null) {
+                    MessageUtil.sendMessage(player, "<color:#ff5555>Hệ thống nhận thưởng chưa sẵn sàng!");
+                    return true;
+                }
+                plugin.getPendingRewardService().tryDeliverForPlayer(player, true);
                 return true;
             }
             case "gui" -> {
@@ -119,6 +131,9 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
     }
 
     public static void openBankGui(Player player, String label, GuiType explicitMode) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
         SPPlugin plugin = SPPlugin.getInstance();
         MainConfig mainConfig = ConfigManager.getInstance().getConfig(MainConfig.class);
         GuiType configured = explicitMode != null
@@ -144,6 +159,9 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
     }
 
     public static void openBundlesGui(Player player, GuiType explicitMode) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
         SPPlugin plugin = SPPlugin.getInstance();
         if (plugin == null || plugin.getBundleService() == null || !plugin.getBundleService().isEnabled()) {
             MessageUtil.sendMessage(player, "<color:#ff5555>Cửa hàng Gói Nạp hiện đang tạm tắt!");
@@ -181,6 +199,9 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
     }
 
     public static void applyCouponCode(Player player, String rawCode) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
         SPPlugin plugin = SPPlugin.getInstance();
         if (player == null || plugin == null || plugin.getCouponService() == null) {
             return;
@@ -193,8 +214,11 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
         }
 
         UUID playerUUID = player.getUniqueId();
+        String playerName = player.getName();
+        String playerIpHash = org.simpmc.simppay.util.IpSecurityUtil.resolveTrackedIpHash(player);
         plugin.getFoliaLib().getScheduler().runAsync(task -> {
-            CouponService.ValidationResult res = plugin.getCouponService().selectCodeForPlayer(playerUUID, cleaned);
+            CouponService.ValidationResult res = plugin.getCouponService().selectCodeForPlayer(
+                    playerUUID, playerName, playerIpHash, cleaned, 0.0, java.time.ZonedDateTime.now());
             if (!res.valid()) {
                 MessageUtil.sendMessage(playerUUID, res.errorMessage());
                 return;
@@ -241,7 +265,7 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
         String rateStr = BigDecimal.valueOf(rate).stripTrailingZeros().toPlainString();
         String template = messageConfig != null && messageConfig.bankUsageInfo != null && !messageConfig.bankUsageInfo.isBlank()
                 ? messageConfig.bankUsageInfo
-                : "<color:#E7EE88>Cách nạp VietQR: <white>/<label> <số tiền|menu|dialog|goi|code|cancel> <gray>(Tối thiểu <white><min>đ<gray>, tỷ lệ: <green>1.000đ = <rate> xu<gray>)";
+                : "<color:#E7EE88>Cách nạp VietQR: <white>/<label> <số tiền|menu|dialog|goi|code|claim|cancel> <gray>(Tối thiểu <white><min>đ<gray>, tỷ lệ: <green>1.000đ = <rate> xu<gray>)";
         String usage = template
                 .replace("<label>", label != null ? label : "bank")
                 .replace("<min>", String.format("%,d", minBanking))
@@ -250,6 +274,9 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
     }
 
     public static void initiateDepositFromInput(Player player, String rawAmount) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
         long minBanking = bankingConfig != null ? Math.max(1000L, bankingConfig.minBanking) : 10_000L;
@@ -266,6 +293,9 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
     }
 
     public static void initiateDeposit(Player player, long amount) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
         long minBanking = bankingConfig != null ? Math.max(1000L, bankingConfig.minBanking) : 10_000L;
@@ -286,8 +316,10 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
     }
 
     public static void initiateBundlePurchase(Player player, String bundleId) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
         SPPlugin plugin = SPPlugin.getInstance();
-        MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         if (player == null || plugin == null || plugin.getBundleService() == null) {
             return;
         }
@@ -302,6 +334,8 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
         SPPlugin plugin = SPPlugin.getInstance();
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         UUID playerUUID = player.getUniqueId();
+        String playerName = player.getName();
+        String playerIpHash = org.simpmc.simppay.util.IpSecurityUtil.resolveTrackedIpHash(player);
         UUID paymentUUID = UUID.randomUUID();
 
         UUID existingSession = plugin.getPaymentService().getPlayerBankingSessionPayment().putIfAbsent(playerUUID, paymentUUID);
@@ -318,7 +352,7 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             long finalAmount = rawAmount;
             String resolvedBundleId = null;
 
-            // 1. Validate bundle eligibility off main thread (checks DB purchase limits)
+            // 1. Validate bundle eligibility off main thread (checks DB per-player & per-IP limits)
             if (requestedBundleId != null && !requestedBundleId.isBlank()) {
                 BundleService bundleService = plugin.getBundleService();
                 if (bundleService == null) {
@@ -326,7 +360,8 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                     MessageUtil.sendMessage(playerUUID, "<color:#ff5555>Cửa hàng Gói Nạp chưa sẵn sàng!");
                     return;
                 }
-                BundleService.BundleCheckResult check = bundleService.checkPurchaseAllowed(playerUUID, requestedBundleId);
+                BundleService.BundleCheckResult check = bundleService.checkPurchaseAllowed(
+                        playerUUID, playerIpHash, requestedBundleId, System.currentTimeMillis());
                 if (!check.allowed()) {
                     releaseLocalOnly(plugin, playerUUID, paymentUUID);
                     MessageUtil.sendMessage(playerUUID, check.errorMessage());
@@ -353,12 +388,13 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                 }
             }
 
-            // 3. Snapshot validated active coupon/creator code onto BankingDetail (if eligible for finalAmount)
+            // 3. Snapshot validated active coupon/creator code onto BankingDetail (if eligible for finalAmount & IP)
             String attachedCoupon = null;
             if (plugin.getCouponService() != null) {
                 String candidateCode = plugin.getCouponService().getActiveCode(playerUUID);
                 if (candidateCode != null && !candidateCode.isBlank()) {
-                    CouponService.ValidationResult vr = plugin.getCouponService().validate(playerUUID, candidateCode, finalAmount);
+                    CouponService.ValidationResult vr = plugin.getCouponService().validate(
+                            playerUUID, playerName, playerIpHash, candidateCode, finalAmount, java.time.ZonedDateTime.now());
                     if (vr.valid()) {
                         attachedCoupon = vr.normalizedCode();
                     } else {
@@ -445,11 +481,12 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             List<Long> amounts = (suggestedAmounts != null && !suggestedAmounts.isEmpty())
                     ? suggestedAmounts
                     : DEFAULT_SUGGESTED_AMOUNTS;
-            List<String> candidates = new ArrayList<>(amounts.size() + 5);
+            List<String> candidates = new ArrayList<>(amounts.size() + 6);
             candidates.add("menu");
             candidates.add("dialog");
             candidates.add("goi");
             candidates.add("code");
+            candidates.add("claim");
             candidates.add("cancel");
             for (Long amt : amounts) {
                 if (amt != null && amt >= 1000L) {

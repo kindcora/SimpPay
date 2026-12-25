@@ -47,10 +47,16 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 - **Công cụ Admin Thống kê, Đối soát & Xuất CSV:**
   - `/simppayadmin stats` (bảng điều khiển Dialog + chat/console), `/simppayadmin export` (xuất CSV UTF-8 BOM chống formula injection tại `plugins/SimpPay/exports/`), và `/simppayadmin reconcile` (truy vấn trực tiếp PayOS/SePay xác thực đơn quá hạn/lệch, khóa chống cộng trùng tuyệt đối)
 - **Đồng bộ đa cụm server (`network-sync-config.yml`):**
-  - Khóa phiên nạp xuyên cụm bằng **MySQL** (`active_payment_locks`) hoặc **Redis RESP2** thuần Java không cần thư viện ngoài (`SET NX EX` + Lua compare-delete) chống tạo 2 mã QR trùng trên Proxy/Velocity, kèm broadcast thông báo & đồng bộ cache/mốc nạp toàn network
+  - Khóa phiên nạp xuyên cụm bằng **MySQL** (`active_payment_locks`) hoặc **Redis RESP2** thuần Java không cần thư viện ngoài (`SET NX EX` + Lua compare-delete) cùng bộ cấp phát `OrderID` nguyên tử xuyên cụm chống trùng mã đơn trên Proxy/Velocity, kèm broadcast thông báo & đồng bộ cache/mốc nạp toàn network
+- **Gia cố chuyên biệt cho Server Crack (`online-mode=false`, `security-config.yml`):**
+  - **Chặn người chơi chưa `/login` (`AuthMeReloaded`, `nLogin`, `OpeNLogin`)**: Tự động nhận diện plugin đăng nhập qua reflection (không cần cài dependency cứng) và chặn toàn bộ lệnh `/bank`, `/napthe`, `/lichsunapthe`, `/simppayadmin`, GUI Menu, Native Dialog và Form Bedrock cho tới khi đăng nhập thành công
+  - **Hàng đợi nhận thưởng bền vững khi Offline / chưa `/login` (`PendingRewardService` + `/bank claim`)**: Tự động lưu lệnh trao vật phẩm/key/gói (Gói Nạp, Nạp Lần Đầu, Streak, Mốc nạp, Coupon) vào database nếu khách offline hoặc đang chờ `/login` AuthMe (chống lỗi `protectInventoryBeforeLogin` xóa sạch đồ vừa mua bằng tiền thật!), và tự trả thưởng nguyên tử (`WHERE delivered = false`) ngay sau khi đăng nhập
+  - **Chống farm nick clone theo IP băm SHA-256 (`Anti-Alt IP Guard`)**: Hỗ trợ giới hạn lượt mua/dùng theo IP (`max-purchases-per-ip` cho Gói Tân Thủ, `max-uses-per-ip` cho Coupon, `max-first-charge-per-ip` cho Nạp lần đầu), chặn Creator tạo nick phụ cùng IP tự cày hoa hồng, và danh sách miễn trừ `exempt-ips`
+  - **Chống lệch hoa/thường tên & Gộp dữ liệu UUID**: Ưu tiên khớp chính xác hoa/thường và từ chối đoán bừa khi DB có cả `Steve` lẫn `steve`, kèm lệnh `/simppayadmin migrateuuid <cũ> <mới>` di chuyển toàn bộ lịch sử nạp, mốc nạp, streak, gói nạp, coupon & quà chờ sang UUID mới (rất hữu ích khi khách lên bản quyền / FastLogin)
+  - **Khóa lệnh Admin nhạy cảm chống lộ mật khẩu / hack OP**: Khóa `fakebank`, `fakecard`, `deleteplayer`, `migrateuuid` (và tùy chọn `reconcile`) chỉ chạy từ Console hoặc danh sách `sensitive-admin-whitelist` khớp chính xác hoa/thường, kèm cảnh báo đỏ tức thì lên Discord Webhook
 - **Thông báo Discord Webhook & Cảnh báo sự cố tiền thật (`discord-config.yml`):**
   - Gửi Embed biên lai nạp tiền thành công về Discord qua hàng đợi chạy nền bất đồng bộ (kiểm tra chặt domain HTTPS của Discord, tự retry khi gặp HTTP 429/5xx, không ảnh hưởng TPS)
-  - Hỗ trợ kênh `audit-webhook-url` riêng cho Admin nhận cảnh báo `[SimpPay-Audit]` (nạp thiếu/nạp dư, lỗi cộng xu `PlayerPoints`, sai API token SePay, quá hạn polling, tắt server khi còn đơn đang chờ)
+  - Hỗ trợ kênh `audit-webhook-url` riêng cho Admin nhận cảnh báo `[SimpPay-Audit]` (nạp thiếu/nạp dư, lỗi cộng xu `PlayerPoints`, sai API token SePay, quá hạn polling, chạy/chặn lệnh admin nhạy cảm, tắt server khi còn đơn đang chờ)
 - **Mốc nạp & thưởng nạp lần đầu:** Mốc nạp cá nhân và toàn server theo toàn thời gian / ngày / tuần / tháng / năm có BossBar theo dõi tiến độ
 - **Lịch sử nạp & Bảng xếp hạng:** Menu/Dialog xem lịch sử nạp và đầy đủ PlaceholderAPI
 
@@ -63,11 +69,12 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
    - [PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
    - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
    - *(Tùy chọn, cho Bedrock)* [Floodgate](https://geysermc.org/download?project=floodgate)
+   - *(Tùy chọn, tự động hook trên server crack)* `AuthMeReloaded`, `nLogin` hoặc `OpeNLogin`
 2. Tải file `SimpPay-Paper-<version>.jar` tại [Releases](https://github.com/kindcora/SimpPay/releases) và bỏ vào thư mục `plugins/`.
 3. Khởi động server lần đầu để sinh file cấu hình tại `plugins/SimpPay/`.
-4. Chọn cổng ngân hàng trong `banking/banking-config.yml` (`PAYOS` hoặc `SEPAY`), điền thông tin tương ứng tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`, tùy chỉnh `bundles-config.yml`, `coupon-config.yml`, `happy-hour-config.yml`, `streak-config.yml`, `discord-config.yml`, `network-sync-config.yml` và `main-config.yml -> gui-type` nếu muốn, rồi chạy `/simppayadmin reload`.
+4. Chọn cổng ngân hàng trong `banking/banking-config.yml` (`PAYOS` hoặc `SEPAY`), điền thông tin tương ứng tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`, cấu hình `security-config.yml` (đổi `ip-hash-salt` riêng trên server crack!), tùy chỉnh `bundles-config.yml`, `coupon-config.yml`, `happy-hour-config.yml`, `streak-config.yml`, `discord-config.yml`, `network-sync-config.yml` và `main-config.yml -> gui-type` nếu muốn, rồi chạy `/simppayadmin reload`.
 
-> **Lưu ý vận hành thực tế:** Hãy bật `debug: true` và test trước một giao dịch nhỏ (ví dụ `10.000đ`) trước khi mở chính thức. Luôn sao lưu đồng bộ file `plugins/SimpPay/last_id.txt` cùng database để tránh trùng mã đơn (`orderCode`).
+> **Checklist bắt buộc cho Server Crack (`online-mode=false`):** Bật `preventDifferentCase: true` trong AuthMe/nLogin, đồng bộ forwarding Velocity (`modern`) / BungeeCord ở mọi sub-server, đổi `ip-hash-salt` thành chuỗi bí mật riêng trong `security-config.yml`, và chỉ cài SimpPay trên server gameplay (không cài trên AuthLobby/Limbo).
 
 ---
 
@@ -82,6 +89,7 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 | `/bank menu` \| `/bank dialog` | Mở trực tiếp giao diện Menu rương hoặc giao diện Dialog mới | `simppay.banking` | `true` |
 | `/bank goi [id]` (`/bank bundle`) | Mở Cửa hàng Gói Nạp hoặc mua trực tiếp gói theo ID | `simppay.banking` | `true` |
 | `/bank code <mã\|clear>` | Áp dụng hoặc gỡ mã khuyến mãi / mã ủng hộ Creator | `simppay.banking` | `true` |
+| `/bank claim` (`/bank nhanqua`) | Nhận các phần thưởng nạp tiền đang chờ (khi offline / chưa login / đầy túi) | `simppay.banking` | `true` |
 | `/bank cancel` | Hủy phiên chuyển khoản ngân hàng đang chờ | `simppay.banking` | `true` |
 | `/lichsunapthe [menu\|dialog]` | Xem lịch sử nạp của bản thân (tự động hoặc chọn loại GUI) | `simppay.lichsunapthe` | `true` |
 | `/napthe [menu\|dialog]` | Mở giao diện nạp thẻ (chỉ khi bật `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
@@ -93,15 +101,16 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 |---|---|---|---|
 | `/simppayadmin reload` | Tải lại cấu hình, cổng thanh toán (khi không có đơn chờ), mốc nạp, Happy Hour & network sync | `simppay.admin.reload` | `op` |
 | `/simppayadmin stats [dialog\|chat]` | Xem bảng thống kê doanh thu, top nạp, gói nạp & lượt dùng mã | `simppay.admin.stats` | `op` |
-| `/simppayadmin reconcile <refId\|orderCode> <tên> [số tiền]` | Truy vấn trực tiếp PayOS/SePay đối soát & bù đơn quá hạn (chặn cộng trùng) | `simppay.admin.reconcile` | `op` |
+| `/simppayadmin reconcile <refId\|orderCode> <tên\|uuid> [số tiền]` | Truy vấn trực tiếp PayOS/SePay đối soát & bù đơn quá hạn (chặn cộng trùng) | `simppay.admin.reconcile` | `op` |
 | `/simppayadmin export [today\|week\|month\|all\|YYYY-MM-DD YYYY-MM-DD]` | Xuất báo cáo kế toán CSV UTF-8 BOM vào `plugins/SimpPay/exports/` | `simppay.admin.export` | `op` |
 | `/simppayadmin creator [tên\|all]` | Xem thống kê doanh số & hoa hồng mã Creator/Affiliate | `simppay.admin.creator` | `op` |
+| `/simppayadmin migrateuuid <tên\|uuid_cũ> <tên\|uuid_mới>` | Di chuyển toàn bộ lịch sử nạp, streak, gói nạp, coupon & quà chờ sang UUID mới *(Console/whitelist)* | `simppay.admin.migrateuuid` | `op` |
 | `/simppayadmin viewhistory [tên]` (`/simppayadmin lichsu`) | Xem lịch sử nạp toàn server hoặc của một người chơi | `simppay.admin.viewhistory` | `op` |
-| `/simppayadmin deleteplayer <tên>` | Xóa lịch sử nạp, reset chuỗi nạp của người chơi và tải lại mốc nạp | `simppay.admin.deleteplayer` | `op` |
+| `/simppayadmin deleteplayer <tên\|uuid>` | Xóa lịch sử nạp, streak, gói nạp, coupon & quà chờ của người chơi *(Console/whitelist)* | `simppay.admin.deleteplayer` | `op` |
 | `/simppayadmin reloadservermilestone` | Tải lại mốc nạp toàn server & BossBar | `simppay.admin.reloadservermilestone` | `op` |
 | `/simppayadmin reloadplayermilestone <tên>` | Tải lại mốc nạp của một người chơi | `simppay.admin.reloadplayermilestone` | `op` |
-| `/simppayadmin fakebank <số tiền>` | Giả lập sự kiện nạp chuyển khoản thành công (test) | `simppay.admin.fakebank` | `op` |
-| `/simppayadmin fakecard <wrongPrice>` | Giả lập sự kiện nạp thẻ thành công (test) | `simppay.admin.fakecard` | `op` |
+| `/simppayadmin fakebank <số tiền> [tên]` | Giả lập sự kiện nạp chuyển khoản thành công *(Console/whitelist)* | `simppay.admin.fakebank` | `op` |
+| `/simppayadmin fakecard <wrongPrice> [tên]` | Giả lập sự kiện nạp thẻ thành công *(Console/whitelist)* | `simppay.admin.fakecard` | `op` |
 
 ---
 
@@ -116,6 +125,7 @@ Có thể dùng để tạo bảng xếp hạng top nạp với [ajLeaderboards]
 | `%simppay_bank_total%` / `%simppay_card_total%` | Tổng nạp qua ngân hàng hoặc thẻ cào toàn server (hỗ trợ `_formatted`) |
 | `%simppay_streak%` / `%simppay_streak_next_milestone%` / `%simppay_streak_remaining%` | Chuỗi nạp liên tiếp hiện tại & số ngày tới mốc thưởng kế tiếp |
 | `%simppay_active_code%` | Mã khuyến mãi / mã Creator người chơi đang áp dụng |
+| `%simppay_pending_rewards%` | Số phần thưởng nạp tiền đang chờ nhận (`/bank claim`) |
 | `%simppay_happy_hour_active%` / `_name%` / `_percent%` / `_remaining%` | Trạng thái Khung Giờ Vàng, tên khung, % thưởng và thời gian còn lại |
 | `%simppay_promo_percent%` | Tổng % khuyến mãi đang hiệu lực (khuyến mãi tay + Giờ Vàng) |
 
@@ -138,6 +148,7 @@ plugins/SimpPay/
 ├── moc-nap-server-config.yml
 ├── naplandau-config.yml
 ├── network-sync-config.yml
+├── security-config.yml
 ├── streak-config.yml
 ├── banking/
 │   ├── banking-config.yml
@@ -161,6 +172,7 @@ plugins/SimpPay/
     └── server-payment-history-menu-config.yml
 ```
 
+- Cấu hình bảo vệ Server Crack (chặn AuthMe/nLogin, hàng đợi trả thưởng khi offline, chống farm nick clone theo IP, khóa lệnh admin nhạy cảm) tại `security-config.yml`
 - Chọn kiểu giao diện `gui-type: AUTO | MENU | DIALOG | CHAT` tại `main-config.yml` và tùy chỉnh menu rương tại `menus/bank-menu-config.yml`
 - Cấu hình Gói Nạp tại `bundles-config.yml`, Mã giảm giá/Creator tại `coupon-config.yml`, Giờ Vàng tại `happy-hour-config.yml`, và Chuỗi nạp tại `streak-config.yml`
 - Cấu hình đồng bộ đa cụm MySQL/Redis tại `network-sync-config.yml` và thông báo Discord / `[SimpPay-Audit]` tại `discord-config.yml`

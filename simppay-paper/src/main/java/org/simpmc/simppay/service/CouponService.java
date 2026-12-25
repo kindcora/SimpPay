@@ -68,17 +68,52 @@ public class CouponService {
 
     private final Dao<CouponUsage, UUID> usageDao;
     private final Supplier<CouponConfig> configSupplier;
+    private final Supplier<org.simpmc.simppay.config.types.SecurityConfig> securityConfigSupplier;
+    private final java.util.function.Function<String, String> creatorIpHashLookup;
     private final ConcurrentHashMap<UUID, String> activePlayerCodes = new ConcurrentHashMap<>();
 
     public CouponService(Dao<CouponUsage, UUID> usageDao) {
-        this(usageDao, () -> ConfigManager.getInstance() != null
-                ? ConfigManager.getInstance().getConfig(CouponConfig.class)
-                : null);
+        this(
+                usageDao,
+                () -> ConfigManager.getInstance() != null
+                        ? ConfigManager.getInstance().getConfig(CouponConfig.class)
+                        : null,
+                () -> ConfigManager.getInstance() != null
+                        ? ConfigManager.getInstance().getConfig(org.simpmc.simppay.config.types.SecurityConfig.class)
+                        : null,
+                CouponService::lookupCreatorLastIpHash
+        );
     }
 
     public CouponService(Dao<CouponUsage, UUID> usageDao, Supplier<CouponConfig> configSupplier) {
+        this(usageDao, configSupplier, () -> ConfigManager.getInstance() != null
+                ? ConfigManager.getInstance().getConfig(org.simpmc.simppay.config.types.SecurityConfig.class)
+                : null, CouponService::lookupCreatorLastIpHash);
+    }
+
+    public CouponService(
+            Dao<CouponUsage, UUID> usageDao,
+            Supplier<CouponConfig> configSupplier,
+            Supplier<org.simpmc.simppay.config.types.SecurityConfig> securityConfigSupplier,
+            java.util.function.Function<String, String> creatorIpHashLookup
+    ) {
         this.usageDao = usageDao;
         this.configSupplier = configSupplier;
+        this.securityConfigSupplier = securityConfigSupplier;
+        this.creatorIpHashLookup = creatorIpHashLookup;
+    }
+
+    private static String lookupCreatorLastIpHash(String creatorName) {
+        if (creatorName == null || creatorName.isBlank()) {
+            return null;
+        }
+        org.simpmc.simppay.SPPlugin plugin = org.simpmc.simppay.SPPlugin.getInstance();
+        if (plugin == null || plugin.getDatabaseService() == null || plugin.getDatabaseService().getPlayerService() == null) {
+            return null;
+        }
+        org.simpmc.simppay.database.entities.SPPlayer creatorPlayer =
+                plugin.getDatabaseService().getPlayerService().findByName(creatorName.trim());
+        return creatorPlayer != null ? creatorPlayer.getLastIpHash() : null;
     }
 
     public String getActiveCode(UUID playerUUID) {
@@ -96,11 +131,22 @@ public class CouponService {
      * Passing amountVnd <= 0 skips the minAmount check (so a player can apply a code before picking an amount).
      */
     public ValidationResult selectCodeForPlayer(UUID playerUUID, String rawCode) {
-        return selectCodeForPlayer(playerUUID, rawCode, 0.0, ZonedDateTime.now());
+        return selectCodeForPlayer(playerUUID, null, null, rawCode, 0.0, ZonedDateTime.now());
     }
 
     public ValidationResult selectCodeForPlayer(UUID playerUUID, String rawCode, double previewAmountVnd, ZonedDateTime now) {
-        ValidationResult validation = validate(playerUUID, rawCode, previewAmountVnd, now);
+        return selectCodeForPlayer(playerUUID, null, null, rawCode, previewAmountVnd, now);
+    }
+
+    public ValidationResult selectCodeForPlayer(
+            UUID playerUUID,
+            String playerName,
+            String ipHash,
+            String rawCode,
+            double previewAmountVnd,
+            ZonedDateTime now
+    ) {
+        ValidationResult validation = validate(playerUUID, playerName, ipHash, rawCode, previewAmountVnd, now);
         if (validation.valid() && playerUUID != null) {
             if (activePlayerCodes.size() > 5_000) {
                 activePlayerCodes.keySet().removeIf(uid -> {
@@ -117,10 +163,21 @@ public class CouponService {
     }
 
     public ValidationResult validate(UUID playerUUID, String rawCode, double amountVnd) {
-        return validate(playerUUID, rawCode, amountVnd, ZonedDateTime.now());
+        return validate(playerUUID, null, null, rawCode, amountVnd, ZonedDateTime.now());
     }
 
     public ValidationResult validate(UUID playerUUID, String rawCode, double amountVnd, ZonedDateTime now) {
+        return validate(playerUUID, null, null, rawCode, amountVnd, now);
+    }
+
+    public ValidationResult validate(
+            UUID playerUUID,
+            String playerName,
+            String ipHash,
+            String rawCode,
+            double amountVnd,
+            ZonedDateTime now
+    ) {
         CouponConfig cfg = configSupplier != null ? configSupplier.get() : null;
         if (cfg == null || !cfg.enabled) {
             return ValidationResult.fail("<color:#ff5555>Hệ thống mã khuyến mãi hiện đang tạm tắt!");
@@ -134,6 +191,27 @@ public class CouponService {
         }
         String code = found.getKey();
         CouponConfig.CouponEntry entry = found.getValue();
+
+        // Creator self-referral anti-abuse check (name match + same-IP alt match on cracked servers)
+        if (entry.isCreatorCode()) {
+            org.simpmc.simppay.config.types.SecurityConfig secCfg = securityConfigSupplier != null
+                    ? securityConfigSupplier.get()
+                    : null;
+            boolean blockSelf = secCfg == null || secCfg.blockCreatorSelfReferralSameIp;
+            if (blockSelf) {
+                String creatorName = entry.getCreatorName().trim();
+                if (playerName != null && !playerName.isBlank() && playerName.trim().equalsIgnoreCase(creatorName)) {
+                    return ValidationResult.fail("<color:#ff5555>Bạn không thể tự sử dụng mã Creator của chính mình!");
+                }
+                if (ipHash != null && !ipHash.isBlank() && creatorIpHashLookup != null) {
+                    String creatorIpHash = creatorIpHashLookup.apply(creatorName);
+                    if (creatorIpHash != null && !creatorIpHash.isBlank() && creatorIpHash.equals(ipHash)) {
+                        return ValidationResult.fail("<color:#ff5555>Không thể sử dụng mã Creator <white>" + code
+                                + " <color:#ff5555>từ cùng địa chỉ IP với Creator!");
+                    }
+                }
+            }
+        }
 
         // Expiration check
         if (entry.getExpiresAt() != null && !entry.getExpiresAt().isBlank()) {
@@ -171,6 +249,14 @@ public class CouponService {
                             .eq("player_uuid", playerUUID).countOf();
                     if (playerUses >= entry.getMaxUsesPerPlayer()) {
                         return ValidationResult.fail("<color:#ff5555>Bạn đã dùng hết lượt cho mã <white>" + code + "<color:#ff5555>!");
+                    }
+                }
+                if (ipHash != null && !ipHash.isBlank() && entry.getMaxUsesPerIp() > 0) {
+                    long ipUses = usageDao.queryBuilder().where()
+                            .eq("code", code).and()
+                            .eq("ip_hash", ipHash).countOf();
+                    if (ipUses >= entry.getMaxUsesPerIp()) {
+                        return ValidationResult.fail("<color:#ff5555>Địa chỉ IP này đã dùng hết lượt cho mã <white>" + code + "<color:#ff5555>!");
                     }
                 }
             } catch (SQLException e) {
@@ -222,13 +308,26 @@ public class CouponService {
             double paidAmountVnd,
             long baseCoins
     ) {
-        return redeemOnSuccess(paymentID, playerUUID, playerName, rawCode, paidAmountVnd, baseCoins, ZonedDateTime.now());
+        return redeemOnSuccess(paymentID, playerUUID, playerName, null, rawCode, paidAmountVnd, baseCoins, ZonedDateTime.now());
     }
 
     public synchronized RedemptionResult redeemOnSuccess(
             UUID paymentID,
             UUID playerUUID,
             String playerName,
+            String rawCode,
+            double paidAmountVnd,
+            long baseCoins,
+            ZonedDateTime now
+    ) {
+        return redeemOnSuccess(paymentID, playerUUID, playerName, null, rawCode, paidAmountVnd, baseCoins, now);
+    }
+
+    public synchronized RedemptionResult redeemOnSuccess(
+            UUID paymentID,
+            UUID playerUUID,
+            String playerName,
+            String ipHash,
             String rawCode,
             double paidAmountVnd,
             long baseCoins,
@@ -246,7 +345,7 @@ public class CouponService {
             return RedemptionResult.none();
         }
 
-        ValidationResult validation = validate(playerUUID, rawCode, paidAmountVnd, now);
+        ValidationResult validation = validate(playerUUID, playerName, ipHash, rawCode, paidAmountVnd, now);
         if (!validation.valid()) {
             return RedemptionResult.none();
         }
@@ -269,7 +368,8 @@ public class CouponService {
                         paidAmountVnd,
                         bonusCoins,
                         commissionVnd,
-                        now != null ? now.toInstant().toEpochMilli() : System.currentTimeMillis()
+                        now != null ? now.toInstant().toEpochMilli() : System.currentTimeMillis(),
+                        (ipHash != null && !ipHash.isBlank()) ? ipHash : null
                 );
                 usageDao.create(usage);
             } catch (SQLException e) {
@@ -292,6 +392,21 @@ public class CouponService {
         }
 
         return new RedemptionResult(true, validation.normalizedCode(), creator, bonusCoins, commissionVnd, commands);
+    }
+
+    public int deleteAllForPlayer(UUID playerUUID) {
+        if (usageDao == null || playerUUID == null) {
+            return 0;
+        }
+        try {
+            var db = usageDao.deleteBuilder();
+            db.where().eq("player_uuid", playerUUID);
+            activePlayerCodes.remove(playerUUID);
+            return db.delete();
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return 0;
+        }
     }
 
     public List<CreatorSummary> getCreatorSummaries(String filterCreatorName) {

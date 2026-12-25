@@ -17,6 +17,9 @@ depend:
   - PlayerPoints
 softdepend:
   - floodgate
+  - AuthMe
+  - nLogin
+  - OpeNLogin
 commands:
   napthe:
     description: Open prepaid mobile card recharge GUI (Menu / Dialog / Bedrock Form)
@@ -27,9 +30,9 @@ commands:
     usage: /napthenhanh <serial> <pin> <amount> <telco>
     permission: simppay.napthenhanh
   banking:
-    description: Bank deposit via VietQR (PayOS / SePay) with Menu, Dialog, Bundles & Coupon support
+    description: Bank deposit via VietQR (PayOS / SePay) with Menu, Dialog, Bundles, Coupon & Pending Claim support
     aliases: [bank]
-    usage: /bank [amount|menu|dialog|goi|code|cancel]
+    usage: /bank [amount|menu|dialog|goi|code|claim|cancel]
     permission: simppay.banking
   lichsunapthe:
     description: View personal recharge history (Menu / Dialog / Bedrock Form)
@@ -38,7 +41,7 @@ commands:
     permission: simppay.lichsunapthe
   simppayadmin:
     description: SimpPay administration commands
-    usage: /simppayadmin <reload|stats|reconcile|export|creator|viewhistory|deleteplayer|reloadservermilestone|reloadplayermilestone|fakebank|fakecard>
+    usage: /simppayadmin <reload|stats|reconcile|export|creator|migrateuuid|viewhistory|deleteplayer|reloadservermilestone|reloadplayermilestone|fakebank|fakecard>
     permission: simppay.admin
 permissions:
   simppay.napthe:
@@ -62,6 +65,7 @@ permissions:
       simppay.admin.reconcile: true
       simppay.admin.export: true
       simppay.admin.creator: true
+      simppay.admin.migrateuuid: true
       simppay.admin.viewhistory: true
       simppay.admin.fakebank: true
       simppay.admin.fakecard: true

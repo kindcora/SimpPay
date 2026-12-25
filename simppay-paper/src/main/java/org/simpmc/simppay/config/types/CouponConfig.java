@@ -27,7 +27,8 @@ public class CouponConfig {
             "- bonus-coins: số xu cộng thẳng thêm (VD: 20 = +20 xu)",
             "- min-amount: số tiền nạp tối thiểu (VND) để áp dụng mã",
             "- max-total-uses: giới hạn tổng lượt dùng toàn server (0 = không giới hạn)",
-            "- max-uses-per-player: giới hạn lượt dùng/người (0 = không giới hạn, phù hợp mã Creator)",
+            "- max-uses-per-player: giới hạn lượt dùng/tài khoản (0 = không giới hạn, phù hợp mã Creator)",
+            "- max-uses-per-ip: giới hạn lượt dùng/địa chỉ IP (chống tạo nick crack clone; 0 = không giới hạn)",
             "- expires-at: hạn dùng định dạng dd/MM/yyyy HH:mm (để trống = vĩnh viễn)",
             "- creator-name: tên YouTuber/TikToker (để trống nếu là mã giảm giá thường)",
             "- creator-commission-percent: % hoa hồng doanh thu ghi nhận cho Creator (VD: 5.0 = 5%)"
@@ -43,6 +44,7 @@ public class CouponConfig {
                 20_000L,
                 0,
                 1,
+                0,
                 "",
                 "",
                 0.0,
@@ -53,6 +55,7 @@ public class CouponConfig {
                 5.0,
                 0L,
                 10_000L,
+                0,
                 0,
                 0,
                 "",
@@ -98,10 +101,27 @@ public class CouponConfig {
         public long minAmount = 10_000L;
         public int maxTotalUses = 0;
         public int maxUsesPerPlayer = 1;
+        public int maxUsesPerIp = 0;
         public String expiresAt = "";
         public String creatorName = "";
         public double creatorCommissionPercent = 0.0;
         public List<String> bonusCommands = new ArrayList<>();
+
+        public CouponEntry(
+                boolean enabled,
+                double bonusPercent,
+                long bonusCoins,
+                long minAmount,
+                int maxTotalUses,
+                int maxUsesPerPlayer,
+                String expiresAt,
+                String creatorName,
+                double creatorCommissionPercent,
+                List<String> bonusCommands
+        ) {
+            this(enabled, bonusPercent, bonusCoins, minAmount, maxTotalUses, maxUsesPerPlayer,
+                    0, expiresAt, creatorName, creatorCommissionPercent, bonusCommands);
+        }
 
         public boolean isCreatorCode() {
             return creatorName != null && !creatorName.isBlank();

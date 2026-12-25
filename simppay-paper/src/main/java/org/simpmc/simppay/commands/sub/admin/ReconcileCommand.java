@@ -50,7 +50,7 @@ public final class ReconcileCommand {
 
         plugin.getFoliaLib().getScheduler().runAsync(task -> {
             try {
-                // Step 0: Resolve real player (online, known in SimpPay DB, or hasPlayedBefore) to prevent burning refId on admin typos
+                // Step 0: Resolve real player safely (supports direct UUID, exact-case online/DB match, rejects ambiguous cracked-server case collisions)
                 UUID playerUUID = null;
                 String resolvedName = playerName;
                 org.bukkit.entity.Player online = Bukkit.getPlayerExact(playerName);
@@ -58,10 +58,20 @@ public final class ReconcileCommand {
                     playerUUID = online.getUniqueId();
                     resolvedName = online.getName();
                 } else {
-                    org.simpmc.simppay.database.entities.SPPlayer dbPlayer = plugin.getDatabaseService().getPlayerService().findByName(playerName);
-                    if (dbPlayer != null && dbPlayer.getUuid() != null) {
-                        playerUUID = dbPlayer.getUuid();
-                        resolvedName = dbPlayer.getName() != null ? dbPlayer.getName() : playerName;
+                    org.simpmc.simppay.service.database.PlayerService.PlayerLookupResult lookup =
+                            plugin.getDatabaseService().getPlayerService().findByNameOrUuid(playerName);
+                    if (lookup.ambiguous()) {
+                        MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI (TRÙNG TÊN KHÁC HOA/THƯỜNG): Có "
+                                + lookup.candidates().size() + " tài khoản trùng với <white>" + playerName
+                                + "<color:#ff5555>. Hãy nhập ĐÚNG hoa/thường hoặc truyền thẳng UUID:");
+                        for (org.simpmc.simppay.database.entities.SPPlayer c : lookup.candidates()) {
+                            MessageUtil.sendMessage(sender, "<gray> - <yellow>" + c.getName() + " <dark_gray>(" + c.getUuid() + ")");
+                        }
+                        return;
+                    }
+                    if (lookup.player() != null && lookup.player().getUuid() != null) {
+                        playerUUID = lookup.player().getUuid();
+                        resolvedName = lookup.player().getName() != null ? lookup.player().getName() : playerName;
                     } else {
                         OfflinePlayer offline = Bukkit.getOfflinePlayer(playerName);
                         if (offline != null && offline.hasPlayedBefore() && offline.getUniqueId() != null) {
@@ -72,7 +82,7 @@ public final class ReconcileCommand {
                 }
                 if (playerUUID == null) {
                     MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Không tìm thấy người chơi <white>" + playerName
-                            + " <color:#ff5555>trên server (chưa từng tham gia). Kiểm tra lại chính tả tên trước khi đối soát!");
+                            + " <color:#ff5555>trên server (chưa từng tham gia). Kiểm tra lại chính tả tên hoặc truyền thẳng UUID!");
                     return;
                 }
 

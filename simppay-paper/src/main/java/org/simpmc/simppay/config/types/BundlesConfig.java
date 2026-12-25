@@ -26,7 +26,8 @@ public class BundlesConfig {
             "- price-vnd: giá gói bằng VND (chia hết cho 1.000đ)",
             "- give-base-coins: có cộng thêm xu quy đổi chuẩn theo price-vnd hay chỉ trao thưởng của gói",
             "- bonus-coins: số xu tặng cố định đi kèm gói",
-            "- max-purchases-per-player: số lần mua tối đa mỗi người (0 = không giới hạn)",
+            "- max-purchases-per-player: số lần mua tối đa mỗi tài khoản (0 = không giới hạn)",
+            "- max-purchases-per-ip: số lần mua tối đa mỗi địa chỉ IP (chống tạo nick crack clone; 0 = không giới hạn)",
             "- cooldown-days: chu kỳ làm mới giới hạn mua (0 = vĩnh viễn/trọn đời, 7 = theo tuần, 30 = theo tháng)",
             "- commands: lệnh console chạy khi thanh toán thành công ({player}, {bundle_id}, {bundle_name}, {amount}, {amount_formatted}, {coins} + PAPI)"
     })
@@ -42,6 +43,7 @@ public class BundlesConfig {
                 false,
                 25L,
                 1,
+                0,
                 0,
                 new ArrayList<>(List.of(
                         "<gray>Ưu đãi đặc biệt dành cho người chơi mới!",
@@ -61,6 +63,7 @@ public class BundlesConfig {
                 false,
                 60L,
                 3,
+                0,
                 7,
                 new ArrayList<>(List.of(
                         "<gray>Combo tiết kiệm dành cho dân cày!",
@@ -80,6 +83,7 @@ public class BundlesConfig {
                 true,
                 50L,
                 1,
+                0,
                 30,
                 new ArrayList<>(List.of(
                         "<gray>Đặc quyền VIP 30 ngày + nhận đủ xu quy đổi!",
@@ -119,8 +123,25 @@ public class BundlesConfig {
         public boolean giveBaseCoins = false;
         public long bonusCoins = 0L;
         public int maxPurchasesPerPlayer = 0;
+        public int maxPurchasesPerIp = 0;
         public int cooldownDays = 0;
         public List<String> description = new ArrayList<>();
         public List<String> commands = new ArrayList<>();
+
+        public BundleEntry(
+                boolean enabled,
+                String displayName,
+                Material material,
+                long priceVnd,
+                boolean giveBaseCoins,
+                long bonusCoins,
+                int maxPurchasesPerPlayer,
+                int cooldownDays,
+                List<String> description,
+                List<String> commands
+        ) {
+            this(enabled, displayName, material, priceVnd, giveBaseCoins, bonusCoins,
+                    maxPurchasesPerPlayer, 0, cooldownDays, description, commands);
+        }
     }
 }

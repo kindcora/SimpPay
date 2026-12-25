@@ -133,10 +133,14 @@ public class BundleService {
     }
 
     public BundleCheckResult checkPurchaseAllowed(UUID playerUUID, String rawBundleId) {
-        return checkPurchaseAllowed(playerUUID, rawBundleId, System.currentTimeMillis());
+        return checkPurchaseAllowed(playerUUID, null, rawBundleId, System.currentTimeMillis());
     }
 
     public BundleCheckResult checkPurchaseAllowed(UUID playerUUID, String rawBundleId, long nowMillis) {
+        return checkPurchaseAllowed(playerUUID, null, rawBundleId, nowMillis);
+    }
+
+    public BundleCheckResult checkPurchaseAllowed(UUID playerUUID, String ipHash, String rawBundleId, long nowMillis) {
         BundlesConfig cfg = configSupplier != null ? configSupplier.get() : null;
         if (cfg == null || !cfg.enabled) {
             return BundleCheckResult.fail("<color:#ff5555>Cửa hàng Gói Nạp hiện đang tạm tắt!");
@@ -159,6 +163,18 @@ public class BundleService {
                     : "";
             return BundleCheckResult.fail("<color:#ff5555>Bạn đã đạt giới hạn mua gói này (<white>"
                     + used + "/" + maxPerPlayer + "<color:#ff5555>" + periodText + ")!");
+        }
+
+        int maxPerIp = entry.getMaxPurchasesPerIp();
+        if (maxPerIp > 0 && ipHash != null && !ipHash.isBlank()) {
+            long ipUsed = getIpPurchaseCount(ipHash, bundleId, entry.getCooldownDays(), nowMillis);
+            if (ipUsed >= maxPerIp) {
+                String periodText = entry.getCooldownDays() > 0
+                        ? (" trong " + entry.getCooldownDays() + " ngày qua")
+                        : "";
+                return BundleCheckResult.fail("<color:#ff5555>Địa chỉ IP này đã đạt giới hạn mua gói này (<white>"
+                        + ipUsed + "/" + maxPerIp + "<color:#ff5555>" + periodText + ")!");
+            }
         }
 
         long remaining = maxPerPlayer > 0 ? Math.max(0L, maxPerPlayer - used) : -1L;
@@ -184,15 +200,38 @@ public class BundleService {
         }
     }
 
+    public long getIpPurchaseCount(String ipHash, String bundleId, int cooldownDays, long nowMillis) {
+        if (ipHash == null || ipHash.isBlank() || bundleId == null || bundleId.isBlank() || purchaseDao == null) {
+            return 0L;
+        }
+        try {
+            var where = purchaseDao.queryBuilder().where()
+                    .eq("ip_hash", ipHash).and()
+                    .eq("bundle_id", bundleId);
+            if (cooldownDays > 0) {
+                long cutoff = nowMillis - (cooldownDays * MILLIS_PER_DAY);
+                where.and().ge("timestamp", cutoff);
+            }
+            return where.countOf();
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return 0L;
+        }
+    }
+
     /**
      * Records a completed bundle purchase idempotently by paymentId.
      * Returns {@code true} if recorded now, {@code false} if already recorded or error.
      */
     public synchronized boolean recordPurchase(UUID paymentId, UUID playerUUID, String playerName, String bundleId, double paidVnd) {
-        return recordPurchase(paymentId, playerUUID, playerName, bundleId, paidVnd, System.currentTimeMillis());
+        return recordPurchase(paymentId, playerUUID, playerName, bundleId, paidVnd, null, System.currentTimeMillis());
     }
 
     public synchronized boolean recordPurchase(UUID paymentId, UUID playerUUID, String playerName, String bundleId, double paidVnd, long nowMillis) {
+        return recordPurchase(paymentId, playerUUID, playerName, bundleId, paidVnd, null, nowMillis);
+    }
+
+    public synchronized boolean recordPurchase(UUID paymentId, UUID playerUUID, String playerName, String bundleId, double paidVnd, String ipHash, long nowMillis) {
         if (paymentId == null || playerUUID == null || bundleId == null || bundleId.isBlank()) {
             return false;
         }
@@ -209,7 +248,8 @@ public class BundleService {
                     playerUUID,
                     playerName != null ? playerName : playerUUID.toString(),
                     paidVnd,
-                    nowMillis
+                    nowMillis,
+                    (ipHash != null && !ipHash.isBlank()) ? ipHash : null
             );
             purchaseDao.create(purchase);
             historyCache.remove(playerUUID);
@@ -217,6 +257,28 @@ public class BundleService {
         } catch (SQLException e) {
             e.printStackTrace();
             return false;
+        }
+    }
+
+    public int deleteAllForPlayer(UUID playerUUID) {
+        if (purchaseDao == null || playerUUID == null) {
+            return 0;
+        }
+        try {
+            var db = purchaseDao.deleteBuilder();
+            db.where().eq("player_uuid", playerUUID);
+            int deleted = db.delete();
+            historyCache.remove(playerUUID);
+            return deleted;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return 0;
+        }
+    }
+
+    public void invalidatePlayerCache(UUID playerUUID) {
+        if (playerUUID != null) {
+            historyCache.remove(playerUUID);
         }
     }
 

@@ -145,6 +145,7 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
                 int next = sc != null ? sc.findNextMilestone(currentStreak) : 0;
                 yield String.valueOf(next > currentStreak ? (next - currentStreak) : 0);
             }
+            case "pending_rewards" -> String.valueOf(getOrZero(cacheDataService.getPlayerPendingRewards().get(uuid)));
             default -> null;
         };
     }

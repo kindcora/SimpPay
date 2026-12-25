@@ -59,6 +59,7 @@ public class ConfigManager {
             MainConfig.class,
             MessageConfig.class,
             NetworkSyncConfig.class,
+            SecurityConfig.class,
             ServerPaymentHistoryMenuConfig.class,
             StreakConfig.class,
             MocNapConfig.class,

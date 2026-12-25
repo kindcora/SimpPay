@@ -8,6 +8,8 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.simpmc.simppay.commands.sub.admin.*;
+import org.simpmc.simppay.hook.AuthGuardHook;
+import org.simpmc.simppay.util.AdminSecurityGuard;
 import org.simpmc.simppay.util.MessageUtil;
 
 import java.util.ArrayList;
@@ -24,6 +26,7 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
             "reconcile",
             "export",
             "creator",
+            "migrateuuid",
             "viewhistory",
             "lichsu",
             "deleteplayer",
@@ -39,9 +42,13 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
             MessageUtil.sendMessage(sender, "<color:#ff0000>Bạn không có quyền sử dụng lệnh này!");
             return true;
         }
+        // Cracked-server protection: block unauthenticated players from EVERY admin command
+        if (sender instanceof Player playerSender && !AuthGuardHook.ensureAuthenticated(playerSender)) {
+            return true;
+        }
         if (args.length == 0) {
             MessageUtil.sendMessage(sender, "<color:#E7EE88>Cách dùng: <white>/" + label
-                    + " <reload|stats|reconcile|export|creator|viewhistory|deleteplayer|reloadservermilestone|reloadplayermilestone|fakebank|fakecard>");
+                    + " <reload|stats|reconcile|export|creator|migrateuuid|viewhistory|deleteplayer|reloadservermilestone|reloadplayermilestone|fakebank|fakecard>");
             return true;
         }
 
@@ -59,7 +66,10 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
             case "reconcile", "doisoat" -> {
                 if (!checkPerm(sender, "simppay.admin.reconcile")) return true;
                 if (args.length < 3) {
-                    MessageUtil.sendMessage(sender, "<color:#ff0000>Cách dùng: <white>/" + label + " reconcile <refId|orderCode> <tên_người_chơi> [số_tiền_dự_kiến]");
+                    MessageUtil.sendMessage(sender, "<color:#ff0000>Cách dùng: <white>/" + label + " reconcile <refId|orderCode> <tên_hoặc_uuid> [số_tiền_dự_kiến]");
+                    return true;
+                }
+                if (!AdminSecurityGuard.checkSensitiveAdmin(sender, "reconcile", args[1] + " " + args[2], true)) {
                     return true;
                 }
                 long expectedAmount = 0L;
@@ -83,6 +93,17 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
                 String filter = args.length >= 2 ? args[1] : null;
                 CreatorStatsCommand.execute(sender, filter);
             }
+            case "migrateuuid", "chuyenuuid" -> {
+                if (!checkPerm(sender, "simppay.admin.migrateuuid")) return true;
+                if (args.length < 3) {
+                    MessageUtil.sendMessage(sender, "<color:#ff0000>Cách dùng: <white>/" + label + " migrateuuid <tên_hoặc_uuid_cũ> <tên_hoặc_uuid_mới>");
+                    return true;
+                }
+                if (!AdminSecurityGuard.checkSensitiveAdmin(sender, "migrateuuid", args[1] + " -> " + args[2], false)) {
+                    return true;
+                }
+                MigrateUuidCommand.execute(sender, args[1], args[2]);
+            }
             case "viewhistory", "lichsu", "lichsunap" -> {
                 if (!checkPerm(sender, "simppay.admin.viewhistory")) return true;
                 if (!(sender instanceof Player player)) {
@@ -95,7 +116,10 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
             case "deleteplayer" -> {
                 if (!checkPerm(sender, "simppay.admin.deleteplayer")) return true;
                 if (args.length < 2) {
-                    MessageUtil.sendMessage(sender, "<color:#ff0000>Cách dùng: <white>/" + label + " deleteplayer <tên>");
+                    MessageUtil.sendMessage(sender, "<color:#ff0000>Cách dùng: <white>/" + label + " deleteplayer <tên_hoặc_uuid>");
+                    return true;
+                }
+                if (!AdminSecurityGuard.checkSensitiveAdmin(sender, "deleteplayer", args[1], false)) {
                     return true;
                 }
                 DeletePlayerCommand.execute(sender, args[1]);
@@ -114,12 +138,8 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
             }
             case "fakebank" -> {
                 if (!checkPerm(sender, "simppay.admin.fakebank")) return true;
-                if (!(sender instanceof Player player)) {
-                    MessageUtil.sendMessage(sender, "<color:#ff0000>Lệnh này chỉ dành cho người chơi!");
-                    return true;
-                }
                 if (args.length < 2) {
-                    MessageUtil.sendMessage(sender, "<color:#ff0000>Cách dùng: <white>/" + label + " fakebank <số tiền>");
+                    MessageUtil.sendMessage(sender, "<color:#ff0000>Cách dùng: <white>/" + label + " fakebank <số tiền> [tên_người_chơi]");
                     return true;
                 }
                 long amount;
@@ -129,19 +149,36 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
                     MessageUtil.sendMessage(sender, "<color:#ff0000>Số tiền không hợp lệ!");
                     return true;
                 }
-                FakeBankCommand.execute(player, amount);
+                String targetArg = args.length >= 3 ? args[2] : null;
+                if (!AdminSecurityGuard.checkSensitiveAdmin(sender, "fakebank", amount + (targetArg != null ? " " + targetArg : ""), false)) {
+                    return true;
+                }
+                if (targetArg != null && !targetArg.isBlank()) {
+                    FakeBankCommand.execute(sender, targetArg, amount);
+                } else if (sender instanceof Player player) {
+                    FakeBankCommand.execute(player, amount);
+                } else {
+                    MessageUtil.sendMessage(sender, "<color:#ff0000>Từ Console hãy truyền tên người chơi: <white>/" + label + " fakebank <số tiền> <tên_người_chơi>");
+                }
             }
             case "fakecard" -> {
                 if (!checkPerm(sender, "simppay.admin.fakecard")) return true;
-                if (!(sender instanceof Player player)) {
-                    MessageUtil.sendMessage(sender, "<color:#ff0000>Lệnh này chỉ dành cho người chơi!");
-                    return true;
-                }
                 if (args.length < 2 || (!"true".equalsIgnoreCase(args[1]) && !"false".equalsIgnoreCase(args[1]))) {
-                    MessageUtil.sendMessage(sender, "<color:#ff0000>Cách dùng: <white>/" + label + " fakecard <true|false>");
+                    MessageUtil.sendMessage(sender, "<color:#ff0000>Cách dùng: <white>/" + label + " fakecard <true|false> [tên_người_chơi]");
                     return true;
                 }
-                FakeCardCommand.execute(player, Boolean.parseBoolean(args[1]));
+                boolean wrongPrice = Boolean.parseBoolean(args[1]);
+                String targetArg = args.length >= 3 ? args[2] : null;
+                if (!AdminSecurityGuard.checkSensitiveAdmin(sender, "fakecard", wrongPrice + (targetArg != null ? " " + targetArg : ""), false)) {
+                    return true;
+                }
+                if (targetArg != null && !targetArg.isBlank()) {
+                    FakeCardCommand.execute(sender, targetArg, wrongPrice);
+                } else if (sender instanceof Player player) {
+                    FakeCardCommand.execute(player, wrongPrice);
+                } else {
+                    MessageUtil.sendMessage(sender, "<color:#ff0000>Từ Console hãy truyền tên người chơi: <white>/" + label + " fakecard <true|false> <tên_người_chơi>");
+                }
             }
             default -> MessageUtil.sendMessage(sender, "<color:#ff0000>Lệnh phụ không hợp lệ: <white>" + args[0]);
         }
@@ -151,6 +188,9 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, @NotNull String[] args) {
         if (!sender.hasPermission("simppay.admin")) {
+            return Collections.emptyList();
+        }
+        if (sender instanceof Player player && !AuthGuardHook.isAuthenticated(player)) {
             return Collections.emptyList();
         }
         return suggest(args, onlinePlayerNames());
@@ -163,7 +203,7 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
         if (args.length == 2) {
             String sub = args[0].toLowerCase(Locale.ROOT);
             return switch (sub) {
-                case "viewhistory", "lichsu", "lichsunap", "deleteplayer", "reloadplayermilestone" ->
+                case "viewhistory", "lichsu", "lichsunap", "deleteplayer", "reloadplayermilestone", "migrateuuid", "chuyenuuid" ->
                         filterPrefix(playerNames, args[1]);
                 case "stats", "thongke" -> filterPrefix(List.of("dialog", "chat"), args[1]);
                 case "export", "csv" -> filterPrefix(List.of("today", "week", "month", "all"), args[1]);
@@ -175,7 +215,9 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 3) {
             String sub = args[0].toLowerCase(Locale.ROOT);
-            if ("reconcile".equals(sub) || "doisoat".equals(sub)) {
+            if ("reconcile".equals(sub) || "doisoat".equals(sub)
+                    || "migrateuuid".equals(sub) || "chuyenuuid".equals(sub)
+                    || "fakebank".equals(sub) || "fakecard".equals(sub)) {
                 return filterPrefix(playerNames, args[2]);
             }
         }
@@ -184,8 +226,8 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
 
     private static List<String> onlinePlayerNames() {
         List<String> names = new ArrayList<>();
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            names.add(p.getName());
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            names.add(player.getName());
         }
         return names;
     }
@@ -197,8 +239,8 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
                 .toList();
     }
 
-    private static boolean checkPerm(CommandSender sender, String permission) {
-        if (!sender.hasPermission(permission)) {
+    private static boolean checkPerm(CommandSender sender, String perm) {
+        if (!sender.hasPermission(perm)) {
             MessageUtil.sendMessage(sender, "<color:#ff0000>Bạn không có quyền sử dụng lệnh này!");
             return false;
         }
