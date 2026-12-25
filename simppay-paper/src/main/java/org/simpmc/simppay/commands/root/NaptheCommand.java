@@ -7,6 +7,9 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.simpmc.simppay.SPPlugin;
+import org.simpmc.simppay.config.ConfigManager;
+import org.simpmc.simppay.config.types.CardConfig;
+import org.simpmc.simppay.config.types.MessageConfig;
 import org.simpmc.simppay.menu.card.CardListView;
 import org.simpmc.simppay.util.MessageUtil;
 
@@ -23,6 +26,16 @@ public class NaptheCommand implements CommandExecutor, TabCompleter {
         }
         if (!player.hasPermission("simppay.napthe")) {
             MessageUtil.sendMessage(player, "<color:#ff0000>Bạn không có quyền sử dụng lệnh này!");
+            return true;
+        }
+
+        CardConfig cardConfig = ConfigManager.getInstance().getConfig(CardConfig.class);
+        if (cardConfig == null || !cardConfig.enabled) {
+            MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
+            String msg = messageConfig != null && messageConfig.cardDisabled != null
+                    ? messageConfig.cardDisabled
+                    : "<color:#ff5555>Nạp thẻ cào hiện đang tạm tắt! Vui lòng dùng <white>/bank <số tiền>";
+            MessageUtil.sendMessage(player, msg);
             return true;
         }
 

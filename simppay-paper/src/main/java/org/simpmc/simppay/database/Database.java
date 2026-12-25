@@ -56,7 +56,16 @@ public class Database {
             // For MySQL, you need a database name.
             // Ensure you have added a field in your config for the MySQL database name.
             String dbName = db.getDatabase(); // e.g., "mydatabase"
-            jdbcUrl = "jdbc:mysql://" + host + ":" + port + "/" + dbName + "?useSSL=false&serverTimezone=UTC";
+            String params = db.getMysqlParams();
+            if (params == null || params.isBlank()) {
+                params = "useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC";
+            } else {
+                params = params.trim();
+                if (params.startsWith("?")) {
+                    params = params.substring(1);
+                }
+            }
+            jdbcUrl = "jdbc:mysql://" + host + ":" + port + "/" + dbName + "?" + params;
             driverClassName = "com.mysql.cj.jdbc.Driver";
 
             // Additional MySQL-specific HikariCP settings
@@ -99,6 +108,7 @@ public class Database {
             // Idempotently create performance indexes (safe across H2 and MySQL restarts)
             ensureIndex("banking_payments", "idx_banking_payments_player_uuid", "player_uuid");
             ensureIndex("banking_payments", "idx_banking_payments_timestamp", "timestamp");
+            ensureIndex("banking_payments", "idx_banking_payments_ref_id", "ref_id");
             ensureIndex("card_payments", "idx_card_payments_player_uuid", "player_uuid");
             ensureIndex("card_payments", "idx_card_payments_timestamp", "timestamp");
 

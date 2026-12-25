@@ -2,9 +2,10 @@
 
 Language: [Vietnamese](README_VN.md) | **[English](README.md)**
 
-Automated VietQR bank transfer and prepaid mobile card recharge plugin for Vietnamese Minecraft servers (Paper / Purpur / Folia — **Minecraft 1.21.0–1.21.11 & 26.1–26.4+** in a single universal JAR).
+Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Paper / Purpur / Folia — **Minecraft 1.21.0–1.21.11 & 26.1–26.4+** in a single universal JAR), with optional scratch card support.
 
-- **Supported payment gateways:** [PayOS](https://payos.vn/) (VietQR banking), [TheSieuToc](https://thesieutoc.net/) (prepaid scratch cards)
+- **Supported banking gateways (Recommended — ~0% fees):** [PayOS](https://payos.vn/) & [SePay](https://sepay.vn/) (API v2 / Sandbox v2 / Legacy v1)
+- **Legacy card gateway (disabled by default):** TheSieuToc (`card/card-config.yml -> enabled: false`)
 - **Download compiled server plugin JAR:** [GitHub Releases](https://github.com/kindcora/SimpPay/releases)
 - **Maven Packages:** [GitHub Packages](https://github.com/kindcora/SimpPay/packages) (`org.simpmc:simppay-api`, `org.simpmc:simppay-paper`)
 
@@ -18,13 +19,18 @@ Automated VietQR bank transfer and prepaid mobile card recharge plugin for Vietn
   - Compiled to Java 21 bytecode — runs natively on both **Minecraft 1.21.0–1.21.11 (Java 21)** and **Minecraft 26.1–26.4+ (Java 25, unobfuscated Paper/Folia)**
   - Zero-NMS native Bukkit/Paper commands & zero-NMS Paper `MenuType.ANVIL` (`AnvilView`) input on 1.21.4–26.x+ (with `AnvilGUI 1.10.13` fallback for 1.21.0–1.21.3)
   - Powered by `PacketEvents 2.15.1`, `InventoryFramework 3.8.0-rc1` (26.x support), `FoliaLib 0.5.2`, and `ConfigLib 4.8.1`
-- **Automated Banking (PayOS VietQR)** & **Scratch Card Recharge (TheSieuToc)** with QR map display and clickable checkout link
+- **VietQR Banking-First (`PayOS` & `SePay`):**
+  - In-game dynamic VietQR map display + clickable QR checkout link + clickable copy-to-clipboard manual transfer info (`account`, `amount`, `description`)
+  - Hot-switch between `PAYOS` and `SEPAY` via `banking/banking-config.yml` and `/simppayadmin reload` (deferred safely if orders are actively polling)
+  - Bonus banking coin multiplier (`base-bank-rate` + `extra-bank-rate` + timed `promo-rate`) and tiered banking reward commands (`bank-global-commands` & `bank-amount-commands`)
+  - Scratch card commands (`/napthe`, `/napthenhanh`) are disabled by default (`card/card-config.yml -> enabled: false`) and gracefully guide players to `/bank <amount>`
 - **Real-Money Transaction Hardening:**
   - Atomic single-settlement claiming & idempotency guards to prevent double-crediting coins, commands, or DB rows
+  - SePay 5-layer verification: incoming-only check, account/VA check, strict word-boundary order-code matching (zero prefix collisions), GMT+7 timestamp guard, persistent DB `ref_id` deduplication, underpayment protection, overpayment exact-amount crediting, and shared 2-second response caching to avoid HTTP `429`
   - Safe `/bank cancel` vs. `PAID` reconciliation (if a player paid right before cancelling, coins are credited instead of lost)
   - Resilient polling across transient HTTP `429` / `5xx` / `UNDERPAID` gateway responses and brief player disconnects
   - Exact `BigDecimal` coin calculation (eliminates floating-point truncation)
-  - Idempotent H2 and MySQL schema/index initialization and `[SimpPay-Audit]` audit logs
+  - Idempotent H2 and MySQL 8+ (`mysql-params`) schema/index initialization and `[SimpPay-Audit]` audit logs
 - **Flexible Milestones & Rewards:** Personal & server-wide cumulative milestones by all-time / daily / weekly / monthly / yearly periods with BossBar progress, plus first-charge rewards
 - **Cross-Platform UI:** Paper / Purpur / Folia support + Bedrock / GeyserMC forms via Floodgate
 - **Recharge History & Leaderboards:** In-game history menus and PlaceholderAPI integration
@@ -39,9 +45,10 @@ Automated VietQR bank transfer and prepaid mobile card recharge plugin for Vietn
    - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
    - *(Optional, for Bedrock forms)* [Floodgate](https://geysermc.org/download?project=floodgate)
 2. Download `SimpPay-Paper-<version>.jar` from [Releases](https://github.com/kindcora/SimpPay/releases) and drop it into your server's `plugins/` folder.
-3. Start the server once to generate configuration files under `plugins/SimpPay/`, configure your PayOS / TheSieuToc API keys and database settings, then run `/simppayadmin reload` (or restart).
+3. Start the server once to generate configuration files under `plugins/SimpPay/`.
+4. Choose your VietQR banking gateway in `banking/banking-config.yml` (`PAYOS` or `SEPAY`), fill in your credentials in `banking/payos/payos-config.yml` or `banking/sepay/sepay-config.yml`, then run `/simppayadmin reload`.
 
-> **Production Safety Tip:** Always test with a small amount (e.g., 10,000 VND) with `debug: true` first, and back up `plugins/SimpPay/last_id.txt` together with your database to prevent PayOS `orderCode` collisions.
+> **Production Safety Tip:** Always test with a small amount (e.g., 10,000 VND) with `debug: true` first, and back up `plugins/SimpPay/last_id.txt` together with your database so `orderCode` stays strictly monotonic.
 
 ---
 
@@ -51,17 +58,17 @@ Automated VietQR bank transfer and prepaid mobile card recharge plugin for Vietn
 
 | Command | Description | Permission | Default |
 |---|---|---|---|
-| `/napthe` | Open card recharge GUI (or Bedrock form) | `simppay.napthe` | `true` |
-| `/napthenhanh <serial> <pin> <amount> <telco>` | Quick card recharge with tab-completion | `simppay.napthenhanh` | `true` |
-| `/bank <amount>` (`/banking <amount>`) | Create a PayOS VietQR deposit session | `simppay.banking` | `true` |
-| `/bank cancel` | Cancel your active PayOS banking session | `simppay.banking` | `true` |
+| `/bank <amount>` (`/banking <amount>`) | Create a VietQR deposit session (PayOS / SePay) | `simppay.banking` | `true` |
+| `/bank cancel` | Cancel your active banking session | `simppay.banking` | `true` |
 | `/lichsunapthe` | View your personal recharge history | `simppay.lichsunapthe` | `true` |
+| `/napthe` | Open card recharge GUI (when `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
+| `/napthenhanh <serial> <pin> <amount> <telco>` | Quick card recharge (when `card-config.yml -> enabled: true`) | `simppay.napthenhanh` | `true` |
 
 ### Admin Commands
 
 | Command | Description | Permission | Default |
 |---|---|---|---|
-| `/simppayadmin reload` | Reload plugin configs and milestones | `simppay.admin.reload` | `op` |
+| `/simppayadmin reload` | Reload plugin configs, gateways (when idle), and milestones | `simppay.admin.reload` | `op` |
 | `/simppayadmin viewhistory` (`/simppayadmin lichsu`) | View server-wide recharge history | `simppay.admin.viewhistory` | `op` |
 | `/simppayadmin viewhistory <player>` | View recharge history of a specific player | `simppay.admin.viewhistory` | `op` |
 | `/simppayadmin deleteplayer <player>` | Reset a player's payment log and reload milestones | `simppay.admin.deleteplayer` | `op` |
@@ -107,8 +114,10 @@ plugins/SimpPay/
 ├── naplandau-config.yml
 ├── banking/
 │   ├── banking-config.yml
-│   └── payos/
-│       └── payos-config.yml
+│   ├── payos/
+│   │   └── payos-config.yml
+│   └── sepay/
+│       └── sepay-config.yml
 ├── card/
 │   ├── card-config.yml
 │   └── thesieutoc/
@@ -122,10 +131,10 @@ plugins/SimpPay/
     └── server-payment-history-menu-config.yml
 ```
 
-- Customize GUI layouts in `menus/`
-- Configure gateway credentials in `banking/payos/payos-config.yml` and `card/thesieutoc/thesieutoc-config.yml`
-- General settings live in `main-config.yml`; messages & sounds live in `message-config.yml`
-- Configure conversion rates & promotions in `coins-config.yml`
+- Select `bank-api: PAYOS` or `bank-api: SEPAY` in `banking/banking-config.yml`
+- Configure gateway credentials in `banking/payos/payos-config.yml` or `banking/sepay/sepay-config.yml`
+- Configure conversion rates, promotions, and banking reward commands (`bank-global-commands`, `bank-amount-commands`) in `coins-config.yml`
+- Configure H2 or MySQL 8+ (`mysql-params`) in `database-config.yml`
 - Configure personal/server milestones in `moc-nap-config.yml`, `moc-nap-server-config.yml`, and first-charge rewards in `naplandau-config.yml`
 
 ---

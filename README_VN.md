@@ -2,9 +2,10 @@
 
 Ngôn ngữ: **[Tiếng Việt](README_VN.md)** | [English](README.md)
 
-Giải pháp thanh toán chuyển khoản VietQR và nạp thẻ cào tự động dành cho Server Minecraft Việt Nam (hỗ trợ Paper / Purpur / Folia — **1 bản JAR duy nhất chạy cho cả Minecraft 1.21.0–1.21.11 lẫn 26.1–26.4+**).
+Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Server Minecraft Việt Nam (hỗ trợ Paper / Purpur / Folia — **1 bản JAR duy nhất chạy cho cả Minecraft 1.21.0–1.21.11 lẫn 26.1–26.4+**), ưu tiên kênh ngân hàng trực tiếp.
 
-- **Cổng thanh toán hỗ trợ:** [PayOS](https://payos.vn/) (chuyển khoản VietQR), [TheSieuToc](https://thesieutoc.net/) (thẻ cào)
+- **Cổng ngân hàng VietQR (Khuyên dùng — ~0% chiết khấu):** [PayOS](https://payos.vn/) & [SePay](https://sepay.vn/) (API v2 / Sandbox v2 / Legacy v1)
+- **Cổng thẻ cào cũ (tắt mặc định):** TheSieuToc (`card/card-config.yml -> enabled: false`)
 - **Tải file plugin `.jar` đã biên dịch cho server:** [GitHub Releases](https://github.com/kindcora/SimpPay/releases)
 - **Maven Packages:** [GitHub Packages](https://github.com/kindcora/SimpPay/packages) (`org.simpmc:simppay-api`, `org.simpmc:simppay-paper`)
 
@@ -16,15 +17,20 @@ Giải pháp thanh toán chuyển khoản VietQR và nạp thẻ cào tự độ
 
 - **Tương thích toàn bộ `1.21.x` & `26.x` trong 1 file JAR duy nhất:**
   - Biên dịch ở chuẩn bytecode **Java 21** — chạy trực tiếp trên cả **Minecraft `1.21.0 – 1.21.11` (Java 21)** lẫn **Minecraft `26.1 – 26.4+` (Java 25, server unobfuscated)**
-  - Hệ thống lệnh Bukkit/Paper thuần (không phụ thuộc NMS) và giao diện nhập thẻ Anvil native (`MenuType.ANVIL` / `AnvilView`) trên 1.21.4–26.x+ kèm fallback `AnvilGUI 1.10.13` cho 1.21.0–1.21.3
+  - Hệ thống lệnh Bukkit/Paper thuần (không phụ thuộc NMS) và giao diện nhập Anvil native (`MenuType.ANVIL` / `AnvilView`) trên 1.21.4–26.x+ kèm fallback `AnvilGUI 1.10.13` cho 1.21.0–1.21.3
   - Tích hợp `PacketEvents 2.15.1`, `InventoryFramework 3.8.0-rc1` (hỗ trợ 26.x), `FoliaLib 0.5.2` và `ConfigLib 4.8.1`
-- **Tự động nạp thẻ cào (TheSieuToc) & chuyển khoản QR (PayOS)** hiển thị bản đồ QR trực tiếp trên tay kèm link thanh toán dự phòng
+- **Ưu tiên chuyển khoản VietQR (`PayOS` & `SePay`):**
+  - Hiển thị bản đồ mã QR trực tiếp trên tay kèm link ảnh/trang thanh toán và thông tin chuyển khoản thủ công bấm-để-sao-chép (`STK`, `Số tiền`, `Nội dung`)
+  - Chuyển đổi nhanh giữa `PAYOS` và `SEPAY` trong `banking/banking-config.yml` rồi chạy `/simppayadmin reload` (tự hoãn an toàn nếu đang có đơn chờ duyệt)
+  - Tặng thêm tỷ lệ xu khi nạp ngân hàng (`base-bank-rate` + `extra-bank-rate` + khuyến mãi `promo-rate`) và hỗ trợ chạy lệnh thưởng nạp bank (`bank-global-commands` & `bank-amount-commands` theo mốc mệnh giá)
+  - Nạp thẻ cào (`/napthe`, `/napthenhanh`) mặc định tắt (`card/card-config.yml -> enabled: false`) và tự động hướng dẫn người chơi sang `/bank <số tiền>`
 - **Gia cố an toàn giao dịch tiền thật:**
   - Khóa kết toán nguyên tử (single-settlement) & chặn idempotency chống cộng trùng xu, chạy trùng lệnh hoặc ghi trùng DB
-  - Xử lý an toàn trường hợp bấm `/bank cancel` ngay sau khi đã chuyển khoản (`PAID`): tự đối chiếu PayOS và cộng xu thay vì hủy mất tiền
+  - Xác thực SePay 5 lớp: chỉ nhận tiền vào, khớp đúng STK/VA, khớp mã đơn có ranh giới ký tự (chống đụng `SP000001` với `SP0000010`), chặn giao dịch cũ theo giờ VN (GMT+7), chống dùng lại qua DB `ref_id`, chặn nạp thiếu, cộng đúng số tiền thật nếu nạp dư, và cache chung 2 giây tránh lỗi HTTP `429`
+  - Xử lý an toàn trường hợp bấm `/bank cancel` ngay sau khi đã chuyển khoản (`PAID`): tự đối chiếu lại với PayOS/SePay và cộng xu thay vì hủy mất tiền
   - Giữ polling ổn định khi gặp lỗi mạng/HTTP tạm thời (`429`, `5xx`, `UNDERPAID`) hoặc khi người chơi thoát game đột ngột
   - Tính xu chính xác bằng `BigDecimal` (tránh sai số làm tròn dấu phẩy động)
-  - Khởi tạo bảng & index an toàn khi restart trên cả **H2** lẫn **MySQL**, kèm log đối soát `[SimpPay-Audit]`
+  - Khởi tạo bảng & index an toàn khi restart trên cả **H2** lẫn **MySQL 8+** (`mysql-params`), kèm log đối soát `[SimpPay-Audit]`
 - **Mốc nạp & thưởng nạp lần đầu:** Mốc nạp cá nhân và toàn server theo toàn thời gian / ngày / tuần / tháng / năm có BossBar theo dõi tiến độ
 - **Hỗ trợ đa nền tảng:** Paper / Purpur / Folia và giao diện Form cho người chơi Bedrock / GeyserMC qua Floodgate
 - **Lịch sử nạp & Bảng xếp hạng:** Menu xem lịch sử nạp và đầy đủ PlaceholderAPI
@@ -39,9 +45,10 @@ Giải pháp thanh toán chuyển khoản VietQR và nạp thẻ cào tự độ
    - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
    - *(Tùy chọn, cho Bedrock)* [Floodgate](https://geysermc.org/download?project=floodgate)
 2. Tải file `SimpPay-Paper-<version>.jar` tại [Releases](https://github.com/kindcora/SimpPay/releases) và bỏ vào thư mục `plugins/`.
-3. Khởi động server lần đầu để sinh file cấu hình tại `plugins/SimpPay/`, điền API Key PayOS / TheSieuToc và cấu hình database, sau đó chạy `/simppayadmin reload` (hoặc restart server).
+3. Khởi động server lần đầu để sinh file cấu hình tại `plugins/SimpPay/`.
+4. Chọn cổng ngân hàng trong `banking/banking-config.yml` (`PAYOS` hoặc `SEPAY`), điền thông tin tương ứng tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`, rồi chạy `/simppayadmin reload`.
 
-> **Lưu ý vận hành thực tế:** Hãy bật `debug: true` và test trước một giao dịch nhỏ (ví dụ `10.000đ`) trước khi mở chính thức. Luôn sao lưu đồng bộ file `plugins/SimpPay/last_id.txt` cùng database để tránh lỗi trùng `orderCode` (`231`) trên PayOS.
+> **Lưu ý vận hành thực tế:** Hãy bật `debug: true` và test trước một giao dịch nhỏ (ví dụ `10.000đ`) trước khi mở chính thức. Luôn sao lưu đồng bộ file `plugins/SimpPay/last_id.txt` cùng database để tránh trùng mã đơn (`orderCode`).
 
 ---
 
@@ -51,17 +58,17 @@ Giải pháp thanh toán chuyển khoản VietQR và nạp thẻ cào tự độ
 
 | Lệnh | Chức năng | Permission | Mặc định |
 |---|---|---|---|
-| `/napthe` | Mở menu nạp thẻ (hoặc Form trên Bedrock) | `simppay.napthe` | `true` |
-| `/napthenhanh <serial> <pin> <mệnh giá> <nhà mạng>` | Nạp thẻ nhanh có tự động gợi ý | `simppay.napthenhanh` | `true` |
-| `/bank <số tiền>` (`/banking <số tiền>`) | Tạo phiên chuyển khoản VietQR qua PayOS | `simppay.banking` | `true` |
+| `/bank <số tiền>` (`/banking <số tiền>`) | Tạo phiên chuyển khoản VietQR (PayOS / SePay) | `simppay.banking` | `true` |
 | `/bank cancel` | Hủy phiên chuyển khoản ngân hàng đang chờ | `simppay.banking` | `true` |
 | `/lichsunapthe` | Xem lịch sử nạp của bản thân | `simppay.lichsunapthe` | `true` |
+| `/napthe` | Mở menu nạp thẻ (chỉ khi bật `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
+| `/napthenhanh <serial> <pin> <mệnh giá> <nhà mạng>` | Nạp thẻ nhanh (chỉ khi bật `card-config.yml -> enabled: true`) | `simppay.napthenhanh` | `true` |
 
 ### Lệnh quản trị
 
 | Lệnh | Chức năng | Permission | Mặc định |
 |---|---|---|---|
-| `/simppayadmin reload` | Tải lại toàn bộ cấu hình và mốc nạp | `simppay.admin.reload` | `op` |
+| `/simppayadmin reload` | Tải lại cấu hình, cổng thanh toán (khi không có đơn chờ) và mốc nạp | `simppay.admin.reload` | `op` |
 | `/simppayadmin viewhistory` (`/simppayadmin lichsu`) | Xem lịch sử nạp toàn server | `simppay.admin.viewhistory` | `op` |
 | `/simppayadmin viewhistory <tên>` | Xem lịch sử nạp của người chơi chỉ định | `simppay.admin.viewhistory` | `op` |
 | `/simppayadmin deleteplayer <tên>` | Xóa lịch sử nạp của người chơi và tải lại mốc nạp | `simppay.admin.deleteplayer` | `op` |
@@ -107,8 +114,10 @@ plugins/SimpPay/
 ├── naplandau-config.yml
 ├── banking/
 │   ├── banking-config.yml
-│   └── payos/
-│       └── payos-config.yml
+│   ├── payos/
+│   │   └── payos-config.yml
+│   └── sepay/
+│       └── sepay-config.yml
 ├── card/
 │   ├── card-config.yml
 │   └── thesieutoc/
@@ -122,10 +131,10 @@ plugins/SimpPay/
     └── server-payment-history-menu-config.yml
 ```
 
-- Tùy chỉnh giao diện menu trong thư mục `menus/`
-- Điền API Key cổng thanh toán tại `banking/payos/payos-config.yml` và `card/thesieutoc/thesieutoc-config.yml`
-- Cài đặt chung nằm ở `main-config.yml`, thông báo & âm thanh nằm ở `message-config.yml`
-- Tỷ lệ quy đổi xu & khuyến mãi nằm ở `coins-config.yml`
+- Chọn `bank-api: PAYOS` hoặc `bank-api: SEPAY` trong `banking/banking-config.yml`
+- Điền API Key tại `banking/payos/payos-config.yml` hoặc `banking/sepay/sepay-config.yml`
+- Cấu hình tỷ lệ quy đổi xu, khuyến mãi & lệnh thưởng nạp bank (`bank-global-commands`, `bank-amount-commands`) tại `coins-config.yml`
+- Cấu hình H2 hoặc MySQL 8+ (`mysql-params`) tại `database-config.yml`
 - Mốc nạp tích lũy nằm ở `moc-nap-config.yml`, `moc-nap-server-config.yml` và thưởng nạp lần đầu tại `naplandau-config.yml`
 
 ---

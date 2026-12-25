@@ -20,6 +20,8 @@ public class MessageConfig {
 
     public String pendingCard = "<color:#E7EE88>Thẻ của bạn đang được xử lý, vui lòng chờ trong giây lát...";
 
+    public String cardDisabled = "<color:#ff5555>Nạp thẻ cào hiện đang tạm tắt! Vui lòng dùng <white>/bank <số tiền><color:#ff5555> để nạp qua chuyển khoản VietQR (nhận nhiều xu hơn)!";
+
     public String failedCard = "<color:#ff0000>Nạp thẻ thất bại!";
 
     public String wrongPriceCard = "<color:#ff0000>Thẻ cào của bạn nhập sai mệnh giá, bạn đã được cộng thẻ trị giá <white><amount><color:#ff0000> vào tài khoản!";
@@ -35,6 +37,10 @@ public class MessageConfig {
     public String pendingBank = "<color:#00ff00>Hãy quét mã QR ở bên tay của bạn để thanh toán!";
 
     public String promptPaymentLink = "<color:#00ff00>Bạn có thể thanh toán qua đường dẫn sau nếu QR trên tay bị lỗi: <dark_green><click:open_url:'<link>'>Click vào đây</click>";
+
+    public String bankTransferInfo = "<color:#E7EE88>Thông tin CK thủ công: <white>STK: <aqua><account></aqua> <gray>| <white>Số tiền: <green><amount>đ</green> <gray>| <white>Nội dung: <yellow><click:copy_to_clipboard:'<desc>'><desc></click></yellow> <gray>(bấm để sao chép)";
+
+    public String bankUsageInfo = "<color:#E7EE88>Cách nạp VietQR: <white>/<label> <số tiền|cancel> <gray>(Tối thiểu <white><min>đ<gray>, tỷ lệ hiện tại: <green>1.000đ = <rate> xu<gray>)";
 
     public String mustDivisibleBy1000 = "<color:#ff0000>Số tiền phải chia hết cho <white>1000<color:#ff0000>!";
 

@@ -20,4 +20,9 @@ public class DatabaseConfig implements DatabaseSettings {
     public String username = "root";
     @Comment("Mật khẩu của cơ sở dữ liệu MySQL")
     public String password = "password";
+    @Comment({
+            "Tham số bổ sung cho chuỗi JDBC MySQL (hỗ trợ MySQL 8+ caching_sha2_password hoặc bật SSL)",
+            "VD bật SSL: useSSL=true&serverTimezone=Asia/Ho_Chi_Minh"
+    })
+    public String mysqlParams = "useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC";
 }

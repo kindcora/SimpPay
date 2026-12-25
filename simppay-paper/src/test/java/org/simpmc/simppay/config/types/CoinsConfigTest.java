@@ -116,4 +116,47 @@ class CoinsConfigTest {
         assertNotNull(validSound);
         assertEquals(Sound.Source.MASTER, validSound.source());
     }
+
+    @Test
+    void bankingRewardCommandsResolveGlobalAndHighestMatchingTier() {
+        CoinsConfig config = new CoinsConfig();
+        config.baseBankRate = 1.0;
+        config.extraBankRate = 0.5;
+        config.promoRate = 0.25;
+        config.promoEndTime = LocalDateTime.now().plusHours(1);
+        assertEquals(1.75, config.getEffectiveBankRatePer1000());
+
+        // Default config has no banking commands
+        assertTrue(config.resolveBankCommands(100_000).isEmpty());
+
+        config.bankGlobalCommands = java.util.List.of("say {player} donated {amount_formatted}đ (+{coins})", "   ");
+        config.bankAmountCommands = new java.util.LinkedHashMap<>();
+        config.bankAmountCommands.put(50_000L, java.util.List.of("crate give {player} silver 1"));
+        config.bankAmountCommands.put(100_000L, java.util.List.of("crate give {player} gold 1", "eco give {player} 5000"));
+        config.bankAmountCommands.put(500_000L, java.util.List.of("crate give {player} mythic 1"));
+
+        // Below lowest tier: only global command
+        assertEquals(
+                java.util.List.of("say {player} donated {amount_formatted}đ (+{coins})"),
+                config.resolveBankCommands(20_000)
+        );
+        // Exact 50k tier
+        assertEquals(
+                java.util.List.of("say {player} donated {amount_formatted}đ (+{coins})", "crate give {player} silver 1"),
+                config.resolveBankCommands(50_000)
+        );
+        // 250k matches highest threshold <= 250k (100k tier)
+        assertEquals(
+                java.util.List.of(
+                        "say {player} donated {amount_formatted}đ (+{coins})",
+                        "crate give {player} gold 1",
+                        "eco give {player} 5000"
+                ),
+                config.resolveBankCommands(250_000)
+        );
+        // Invalid amounts produce empty list
+        assertTrue(config.resolveBankCommands(0).isEmpty());
+        assertTrue(config.resolveBankCommands(-10_000).isEmpty());
+        assertTrue(config.resolveBankCommands(Double.NaN).isEmpty());
+    }
 }

@@ -184,8 +184,31 @@ public class SuccessHandlingListener implements Listener {
                 }, 1);
             }
         }
-        if (event.getPaymentType() == PaymentType.BANKING) {
-            // TODO: Add support for banking commands, havent figure out the logic for it yet
+        if (event.getPaymentType() == PaymentType.BANKING && event.getPaymentDetail() instanceof BankingDetail bankDetail) {
+            CoinsConfig coinsConfig = plugin.getConfigManager().getConfig(CoinsConfig.class);
+            if (coinsConfig == null) {
+                return;
+            }
+            List<String> commands = coinsConfig.resolveBankCommands(bankDetail.getAmount());
+            if (commands.isEmpty()) {
+                return;
+            }
+            long amountLong = Math.round(bankDetail.getAmount());
+            String amountFormatted = String.format("%,d", amountLong);
+            long coins = coinsConfig.calculateBankCoins(bankDetail.getAmount());
+            OfflinePlayer finalTarget = target;
+            String playerName = finalTarget.getName() != null ? finalTarget.getName() : event.getPlayerUUID().toString();
+            plugin.getFoliaLib().getScheduler().runLater(task -> {
+                commands.forEach(command -> {
+                    String expanded = command
+                            .replace("{player}", playerName)
+                            .replace("{amount}", String.valueOf(amountLong))
+                            .replace("{amount_formatted}", amountFormatted)
+                            .replace("{coins}", String.valueOf(coins));
+                    String parsed = PlaceholderAPI.setPlaceholders(finalTarget, expanded);
+                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+                });
+            }, 1);
         }
     }
 

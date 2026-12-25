@@ -21,6 +21,9 @@ class CommandAndCompatTest {
 
         assertEquals(List.of("cancel"), BankingCommand.suggest(new String[]{"ca"}));
         assertTrue(BankingCommand.suggest(new String[]{"50000", ""}).isEmpty());
+
+        List<String> custom = BankingCommand.suggest(new String[]{""}, List.of(25000L, 150000L));
+        assertEquals(List.of("cancel", "25000", "150000"), custom);
     }
 
     @Test

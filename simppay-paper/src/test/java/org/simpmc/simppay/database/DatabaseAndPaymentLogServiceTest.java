@@ -120,8 +120,24 @@ class DatabaseAndPaymentLogServiceTest {
 
             assertTrue(log.paymentExists(bankIdToday));
             assertTrue(log.paymentExists(cardIdToday));
+            assertTrue(log.existsBankingRefId("ref-bank-today"));
+            assertFalse(log.existsBankingRefId("SEPAY:SP999999:nonexistent"));
             assertTrue(log.todaysPaymentExists(player1Id));
             assertFalse(log.todaysPaymentExists(player2Id));
+
+            // Verify SEPAY provider persists cleanly and existsBankingRefId detects it
+            BankingPayment sepayRow = new BankingPayment();
+            sepayRow.setPaymentID(UUID.randomUUID());
+            sepayRow.setPlayer(p2);
+            sepayRow.setAmount(20_000);
+            sepayRow.setTimestamp(twoDaysAgo);
+            sepayRow.setRefID("SEPAY:SP000042:uuid-sepay-1");
+            sepayRow.setApiProvider(BankAPI.SEPAY);
+            db2.getBankDao().create(sepayRow);
+            assertTrue(log.existsBankingRefId("SEPAY:SP000042:uuid-sepay-1"));
+            assertEquals("SEPAY", PaymentRecord.fromBank(sepayRow).getProvider());
+            db2.getBankDao().delete(sepayRow);
+            assertFalse(log.existsBankingRefId("SEPAY:SP000042:uuid-sepay-1"));
 
             // SQL COALESCE(SUM(amount), 0) totals
             assertEquals(300_000.0, log.getPlayerTotalAmount(p1));

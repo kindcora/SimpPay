@@ -27,7 +27,7 @@ commands:
     usage: /napthenhanh <serial> <pin> <amount> <telco>
     permission: simppay.napthenhanh
   banking:
-    description: Bank deposit via PayOS VietQR
+    description: Bank deposit via VietQR (PayOS / SePay)
     aliases: [bank]
     usage: /bank <amount|cancel>
     permission: simppay.banking

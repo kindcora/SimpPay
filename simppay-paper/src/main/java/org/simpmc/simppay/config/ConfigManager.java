@@ -13,6 +13,7 @@ import org.simpmc.simppay.config.serializers.KeySerializer;
 import org.simpmc.simppay.config.serializers.SoundComponentSerializer;
 import org.simpmc.simppay.config.types.*;
 import org.simpmc.simppay.config.types.banking.PayosConfig;
+import org.simpmc.simppay.config.types.banking.SepayConfig;
 import org.simpmc.simppay.config.types.card.ThesieutocConfig;
 import org.simpmc.simppay.config.types.menu.PaymentHistoryMenuConfig;
 import org.simpmc.simppay.config.types.menu.ServerPaymentHistoryMenuConfig;
@@ -38,6 +39,7 @@ public class ConfigManager {
     private final List<Class<?>> configClasses = List.of(
             // TODO: ClassGraph auto scan ?
             PayosConfig.class,
+            SepayConfig.class,
             ThesieutocConfig.class,
             CardPinMenuConfig.class,
             CardSerialMenuConfig.class,

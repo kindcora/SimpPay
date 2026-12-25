@@ -30,6 +30,16 @@ public class BankPromptListener implements Listener {
         if (config != null && bankingData.getUrl() != null && !bankingData.getUrl().isEmpty()) {
             MessageUtil.sendMessage(event.getPlayerUUID(), config.promptPaymentLink.replace("<link>", bankingData.getUrl()));
         }
+        if (config != null && config.bankTransferInfo != null && !config.bankTransferInfo.isBlank()
+                && bankingData.getAccountNumber() != null && !bankingData.getAccountNumber().isBlank()
+                && bankingData.getDesc() != null && !bankingData.getDesc().isBlank()) {
+            String formattedAmount = String.format("%,.0f", bankingData.getAmount());
+            String info = config.bankTransferInfo
+                    .replace("<account>", bankingData.getAccountNumber())
+                    .replace("<amount>", formattedAmount)
+                    .replace("<desc>", bankingData.getDesc());
+            MessageUtil.sendMessage(event.getPlayerUUID(), info);
+        }
 
         // Sending packet map to player
         Player player = Bukkit.getPlayer(event.getPlayerUUID());

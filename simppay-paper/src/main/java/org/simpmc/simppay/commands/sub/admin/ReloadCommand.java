@@ -12,11 +12,19 @@ public class ReloadCommand {
         SPPlugin plugin = SPPlugin.getInstance();
         plugin.getFoliaLib().getScheduler().runAsync(task -> {
             plugin.getConfigManager().reloadAll();
+            boolean handlersUpdated = true;
+            if (plugin.getPaymentService() != null && plugin.getPaymentService().getHandlerRegistry() != null) {
+                boolean hasActivePolling = !plugin.getPaymentService().getPollingPayments().isEmpty();
+                handlersUpdated = plugin.getPaymentService().getHandlerRegistry().reload(hasActivePolling);
+            }
             if (plugin.getMilestoneService() != null) {
                 plugin.getMilestoneService().loadAllMilestones();
             }
             MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
             MessageUtil.sendMessage(sender, messageConfig.configReloaded);
+            if (!handlersUpdated) {
+                MessageUtil.sendMessage(sender, "<color:#E7EE88>Lưu ý: Đang có giao dịch chờ duyệt nên việc đổi cổng thanh toán sẽ được hoãn lại. Hãy reload lại sau khi hết đơn chờ hoặc khởi động lại server.");
+            }
         });
     }
 }

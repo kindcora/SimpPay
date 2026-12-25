@@ -10,6 +10,7 @@ import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.commands.sub.banking.CancelCommand;
 import org.simpmc.simppay.config.ConfigManager;
 import org.simpmc.simppay.config.types.BankingConfig;
+import org.simpmc.simppay.config.types.CoinsConfig;
 import org.simpmc.simppay.config.types.MessageConfig;
 import org.simpmc.simppay.config.types.data.SoundConfig;
 import org.simpmc.simppay.data.PaymentStatus;
@@ -20,13 +21,15 @@ import org.simpmc.simppay.util.MessageUtil;
 import org.simpmc.simppay.util.SoundUtil;
 import org.simpmc.simppay.util.qrcode.MapQR;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
 public class BankingCommand implements CommandExecutor, TabCompleter {
-    private static final List<String> SUGGESTIONS = List.of("cancel", "10000", "20000", "50000", "100000", "200000", "500000");
+    private static final List<Long> DEFAULT_SUGGESTED_AMOUNTS = List.of(10000L, 20000L, 50000L, 100000L, 200000L, 500000L);
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
@@ -42,9 +45,21 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
         long minBanking = Math.max(1000L, bankingConfig.minBanking);
+        long configuredMax = bankingConfig.maxBanking > 0L ? bankingConfig.maxBanking : 500_000_000L;
+        long maxBanking = Math.max(minBanking, Math.min(500_000_000L, configuredMax));
 
         if (args.length == 0) {
-            MessageUtil.sendMessage(player, "<color:#ff0000>Cách dùng: <white>/" + label + " <số tiền|cancel>");
+            CoinsConfig coinsConfig = ConfigManager.getInstance().getConfig(CoinsConfig.class);
+            double rate = coinsConfig != null ? coinsConfig.getEffectiveBankRatePer1000() : 1.0;
+            String rateStr = BigDecimal.valueOf(rate).stripTrailingZeros().toPlainString();
+            String template = messageConfig != null && messageConfig.bankUsageInfo != null && !messageConfig.bankUsageInfo.isBlank()
+                    ? messageConfig.bankUsageInfo
+                    : "<color:#E7EE88>Cách nạp VietQR: <white>/<label> <số tiền|cancel> <gray>(Tối thiểu <white><min>đ<gray>, tỷ lệ: <green>1.000đ = <rate> xu<gray>)";
+            String usage = template
+                    .replace("<label>", label)
+                    .replace("<min>", String.format("%,d", minBanking))
+                    .replace("<rate>", rateStr);
+            MessageUtil.sendMessage(player, usage);
             return true;
         }
 
@@ -63,7 +78,7 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
         }
 
         // check valid amount range (Napas247 single-transfer ceiling 500M VND, safe from int overflow)
-        if (amount < minBanking || amount > 500_000_000L) {
+        if (amount < minBanking || amount > maxBanking) {
             MessageUtil.sendMessage(player, messageConfig.invalidAmount.replace("{amount}", String.valueOf(minBanking)));
             playSound(player, messageConfig, PaymentStatus.FAILED);
             return true;
@@ -122,13 +137,30 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, @NotNull String[] args) {
-        return suggest(args);
+        BankingConfig bankingConfig = ConfigManager.getInstance() != null
+                ? ConfigManager.getInstance().getConfig(BankingConfig.class)
+                : null;
+        return suggest(args, bankingConfig != null ? bankingConfig.suggestedAmounts : null);
     }
 
     public static List<String> suggest(String[] args) {
+        return suggest(args, DEFAULT_SUGGESTED_AMOUNTS);
+    }
+
+    public static List<String> suggest(String[] args, List<Long> suggestedAmounts) {
         if (args.length == 1) {
             String lower = args[0] == null ? "" : args[0].toLowerCase(Locale.ROOT);
-            return SUGGESTIONS.stream()
+            List<Long> amounts = (suggestedAmounts != null && !suggestedAmounts.isEmpty())
+                    ? suggestedAmounts
+                    : DEFAULT_SUGGESTED_AMOUNTS;
+            List<String> candidates = new ArrayList<>(amounts.size() + 1);
+            candidates.add("cancel");
+            for (Long amt : amounts) {
+                if (amt != null && amt >= 1000L) {
+                    candidates.add(String.valueOf(amt));
+                }
+            }
+            return candidates.stream()
                     .filter(s -> s.toLowerCase(Locale.ROOT).startsWith(lower))
                     .toList();
         }

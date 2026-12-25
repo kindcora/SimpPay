@@ -12,9 +12,11 @@ import org.simpmc.simppay.config.serializers.KeySerializer;
 import org.simpmc.simppay.config.serializers.SoundComponentSerializer;
 import org.simpmc.simppay.config.types.*;
 import org.simpmc.simppay.config.types.banking.PayosConfig;
+import org.simpmc.simppay.config.types.banking.SepayConfig;
 import org.simpmc.simppay.config.types.card.ThesieutocConfig;
 import org.simpmc.simppay.data.PaymentStatus;
 import org.simpmc.simppay.data.card.CardPrice;
+import org.simpmc.simppay.handler.data.BankAPI;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,6 +36,7 @@ class ConfigSerializationRoundtripTest {
 
         List<Class<?>> coreConfigs = List.of(
                 PayosConfig.class,
+                SepayConfig.class,
                 ThesieutocConfig.class,
                 BankingConfig.class,
                 CardConfig.class,
@@ -53,14 +56,33 @@ class ConfigSerializationRoundtripTest {
             assertTrue(Files.exists(yamlPath), "Config file not written: " + yamlPath);
         }
 
-        // Verify deserialized MessageConfig soundEffect & CoinsConfig values explicitly
+        // Verify deserialized MessageConfig, CardConfig, BankingConfig, SepayConfig, DatabaseConfig, CoinsConfig
         MessageConfig msg = roundtrip(MessageConfig.class, tempDir.resolve("MessageConfig.yml"), props);
         assertNotNull(msg.soundEffect.get(PaymentStatus.SUCCESS));
         assertNotNull(msg.soundEffect.get(PaymentStatus.SUCCESS).toSound());
+        assertNotNull(msg.cardDisabled);
+        assertNotNull(msg.bankTransferInfo);
+        assertNotNull(msg.bankUsageInfo);
+
+        CardConfig card = roundtrip(CardConfig.class, tempDir.resolve("CardConfig.yml"), props);
+        assertFalse(card.enabled, "Card recharge should default to disabled (Option C banking-first)");
+
+        BankingConfig bank = roundtrip(BankingConfig.class, tempDir.resolve("BankingConfig.yml"), props);
+        assertEquals(BankAPI.PAYOS, bank.bankApi);
+        assertFalse(bank.suggestedAmounts.isEmpty());
+
+        SepayConfig sepay = roundtrip(SepayConfig.class, tempDir.resolve("SepayConfig.yml"), props);
+        assertEquals("https://userapi.sepay.vn/v2", sepay.apiBaseUrl);
+        assertEquals("SP", sepay.descriptionPrefix);
+
+        DatabaseConfig db = roundtrip(DatabaseConfig.class, tempDir.resolve("DatabaseConfig.yml"), props);
+        assertTrue(db.getMysqlParams().contains("allowPublicKeyRetrieval=true"));
 
         CoinsConfig coins = roundtrip(CoinsConfig.class, tempDir.resolve("CoinsConfig.yml"), props);
         assertEquals(100L, coins.calculateCardCoins(CardPrice._100K));
         assertEquals(150L, coins.calculateBankCoins(100_000));
+        assertNotNull(coins.bankGlobalCommands);
+        assertNotNull(coins.bankAmountCommands);
     }
 
     private static <T> T roundtrip(Class<T> clazz, Path path, YamlConfigurationProperties props) {

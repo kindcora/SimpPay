@@ -13,4 +13,8 @@ public interface DatabaseSettings {
     public String getUsername();
 
     public String getPassword();
+
+    default String getMysqlParams() {
+        return "useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC";
+    }
 }

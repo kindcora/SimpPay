@@ -43,6 +43,14 @@ public class NaptheNhanhCommand implements CommandExecutor, TabCompleter {
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         CardConfig cardConfig = ConfigManager.getInstance().getConfig(CardConfig.class);
 
+        if (cardConfig == null || !cardConfig.enabled) {
+            String msg = messageConfig != null && messageConfig.cardDisabled != null
+                    ? messageConfig.cardDisabled
+                    : "<color:#ff5555>Nạp thẻ cào hiện đang tạm tắt! Vui lòng dùng <white>/bank <số tiền>";
+            MessageUtil.sendMessage(player, msg);
+            return true;
+        }
+
         if (args.length < 4) {
             MessageUtil.sendMessage(player, "<color:#ff0000>Cách dùng: <white>/" + label + " <serial> <pin> <mệnh giá> <nhà mạng>");
             playSound(player.getUniqueId(), messageConfig, PaymentStatus.FAILED);

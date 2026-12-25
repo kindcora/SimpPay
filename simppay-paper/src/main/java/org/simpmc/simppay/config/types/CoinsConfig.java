@@ -43,6 +43,16 @@ public class CoinsConfig {
             CardPrice._500K, List.of("tell %player_name% Bạn vừa nạp 500k"),
             CardPrice._1000K, List.of("tell %player_name% Bạn vừa nạp 1000k")
     );
+    @Comment({"Lệnh chạy cho MỌI giao dịch nạp ngân hàng thành công",
+            "Hỗ trợ PlaceholderAPI (%player_name%, ...) và placeholder tích hợp: {player}, {amount}, {amount_formatted}, {coins}"})
+    public List<String> bankGlobalCommands = List.of();
+    @Comment({"Lệnh thưởng theo mốc mệnh giá nạp ngân hàng (chọn mốc cao nhất <= số tiền nạp)",
+            "Ví dụ:",
+            "  50000:",
+            "    - 'crate give %player_name% vip 1'",
+            "  100000:",
+            "    - 'crate give %player_name% vip 3'"})
+    public Map<Long, List<String>> bankAmountCommands = new java.util.LinkedHashMap<>();
     @Comment({"Công thức tính xu được nhận khi nạp chuyển khoản",
             "- Số xu nhận được = Số xu tiêu chuẩn + Số xu được nhận thêm + (Số tiền nạp chuyển khoản / 1000) × Khuyến mãi)",
             "Trong đó:",
@@ -76,6 +86,17 @@ public class CoinsConfig {
         return Math.max(0.0, promoRate);
     }
 
+    public double getEffectiveBankRatePer1000() {
+        if (!Double.isFinite(baseBankRate) || baseBankRate <= 0.0) {
+            return 0.0;
+        }
+        double safeExtraRate = Double.isFinite(extraBankRate) ? Math.max(0.0, extraBankRate) : 0.0;
+        return java.math.BigDecimal.valueOf(baseBankRate)
+                .add(java.math.BigDecimal.valueOf(safeExtraRate))
+                .add(java.math.BigDecimal.valueOf(getPromoRate()))
+                .doubleValue();
+    }
+
     public long calculateCardCoins(CardPrice price) {
         if (price == null || cardToCoins == null) {
             return 0L;
@@ -101,5 +122,48 @@ public class CoinsConfig {
         java.math.BigDecimal extra = units.multiply(java.math.BigDecimal.valueOf(safeExtraRate));
         java.math.BigDecimal promo = units.multiply(java.math.BigDecimal.valueOf(getPromoRate()));
         return base.add(extra).add(promo).longValue();
+    }
+
+    /**
+     * Resolves all console commands to execute for a successful banking deposit:
+     * all non-blank entries in {@link #bankGlobalCommands} plus the commands of the highest
+     * configured threshold in {@link #bankAmountCommands} that is {@code <= amountVnd}.
+     */
+    public List<String> resolveBankCommands(double amountVnd) {
+        if (!Double.isFinite(amountVnd) || amountVnd <= 0.0) {
+            return List.of();
+        }
+        long amount = Math.round(amountVnd);
+        List<String> resolved = new java.util.ArrayList<>();
+        if (bankGlobalCommands != null) {
+            for (String cmd : bankGlobalCommands) {
+                if (cmd != null && !cmd.isBlank()) {
+                    resolved.add(cmd);
+                }
+            }
+        }
+        if (bankAmountCommands != null && !bankAmountCommands.isEmpty()) {
+            long bestTier = -1L;
+            List<String> bestTierCommands = null;
+            for (Map.Entry<Long, List<String>> entry : bankAmountCommands.entrySet()) {
+                Long threshold = entry.getKey();
+                List<String> cmds = entry.getValue();
+                if (threshold == null || threshold <= 0L || cmds == null || cmds.isEmpty()) {
+                    continue;
+                }
+                if (threshold <= amount && threshold > bestTier) {
+                    bestTier = threshold;
+                    bestTierCommands = cmds;
+                }
+            }
+            if (bestTierCommands != null) {
+                for (String cmd : bestTierCommands) {
+                    if (cmd != null && !cmd.isBlank()) {
+                        resolved.add(cmd);
+                    }
+                }
+            }
+        }
+        return resolved;
     }
 }

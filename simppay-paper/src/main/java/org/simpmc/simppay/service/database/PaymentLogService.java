@@ -351,6 +351,21 @@ public class PaymentLogService {
         }
     }
 
+    public boolean existsBankingRefId(String refId) {
+        if (refId == null || refId.isBlank()) {
+            return false;
+        }
+        try {
+            return bankDao.queryBuilder()
+                    .where()
+                    .eq("ref_id", refId.trim())
+                    .countOf() > 0;
+        } catch (Exception e) {
+            logSevere("Failed to check banking ref_id existence for refId=" + refId + ": " + e.getMessage(), e);
+            return false;
+        }
+    }
+
     private void addBankingPayment(BankingPayment payment) {
         try {
             bankDao.createOrUpdate(payment);

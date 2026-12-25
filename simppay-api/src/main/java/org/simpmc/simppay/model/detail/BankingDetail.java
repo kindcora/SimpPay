@@ -30,4 +30,9 @@ public class BankingDetail implements PaymentDetail {
         return this;
     }
 
+    public BankingDetail setAmount(double amount) {
+        this.amount = amount;
+        return this;
+    }
+
 }

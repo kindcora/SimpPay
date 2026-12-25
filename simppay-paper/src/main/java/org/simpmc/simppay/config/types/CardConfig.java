@@ -13,6 +13,12 @@ import java.util.stream.Collectors;
 @Configuration
 @Folder("card")
 public class CardConfig {
+    @Comment({
+            "Bật/tắt chức năng nạp thẻ cào (/napthe, /napthenhanh)",
+            "Mặc định tắt (false) để ưu tiên nạp chuyển khoản VietQR (PayOS / SePay) vì cổng TheSieuToc cũ không còn ổn định"
+    })
+    public boolean enabled = false;
+
     @Comment("Dịch vụ gạch thẻ: THESIEUTOC")
     public CardAPI cardApi = CardAPI.THESIEUTOC;
 
