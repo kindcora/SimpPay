@@ -54,16 +54,16 @@ public class CardPayment {
     private CardAPI apiProvider;
 
     public CardPayment(Payment payment) {
+        CardDetail detail = (CardDetail) payment.getDetail();
         this.paymentID = payment.getPaymentID();
-        // may cause trouble if null, but player should already be created on join
-        this.player = SPPlugin.getInstance().getDatabaseService().getPlayerService().findByUuid(payment.getPlayerUUID());
-        this.pin = ((CardDetail) payment.getDetail()).getPin();
-        this.serial = ((CardDetail) payment.getDetail()).getSerial();
-        this.priceValue = ((CardDetail) payment.getDetail()).getPrice().getValue();
-        this.cardType = ((CardDetail) payment.getDetail()).getType();
-        this.refID = payment.getDetail().getRefID();
-        this.trueAmount = ((CardDetail) payment.getDetail()).getTrueAmount();
-        this.amount = payment.getDetail().getAmount();
+        this.player = SPPlugin.getInstance().getDatabaseService().getPlayerService().findOrCreateByUuid(payment.getPlayerUUID());
+        this.pin = detail.getPin();
+        this.serial = detail.getSerial();
+        this.priceValue = detail.getPrice().getValue();
+        this.cardType = detail.getType();
+        this.refID = detail.getRefID() != null ? detail.getRefID() : "";
+        this.trueAmount = detail.getTrueAmount();
+        this.amount = detail.getAmount();
         this.apiProvider = PaymentService.getCardAPI();
         this.timestamp = Instant.now().toEpochMilli();
     }

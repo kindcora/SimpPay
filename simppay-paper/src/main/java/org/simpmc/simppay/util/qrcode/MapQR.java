@@ -10,43 +10,46 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerMa
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetSlot;
 import org.bukkit.entity.Player;
 import org.bukkit.map.MapPalette;
+import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.util.qrcode.fastqrcodegen.QrCode;
 
 import java.util.Arrays;
 
 public class MapQR {
+    @SuppressWarnings({"deprecation", "removal"})
     public static byte[] encodeTextToMapBytes(String text) {
-        // 1) Generate a Version-1 QR at low ECC (21×21 modules)
+        if (text == null || text.isEmpty()) {
+            return null;
+        }
+        // 1) Generate a QR code at low ECC
         QrCode qr = QrCode.encodeText(text, QrCode.Ecc.LOW);
-        int mSize = qr.size;  // 21 for version 1
+        int mSize = qr.size;
 
-        // 2) Compute scale and border so modules fill 128×128 exactly
+        // 2) Compute scale and border so modules fill 128×128 centered
         final int TARGET = 128;
-        int scale = TARGET / mSize;                   // floor(128/21)=6
-        int border = (TARGET - mSize * scale) / 2;     // (128-21*6)/2 = 1
+        int scale = Math.max(1, TARGET / mSize);
+        int border = (TARGET - mSize * scale) / 2;
 
-        // 3) Allocate the map-data array
+        // 3) Precompute palette colors once instead of 16,384 times
+        byte blackColor = MapPalette.matchColor(0, 0, 0);
+        byte whiteColor = MapPalette.matchColor(255, 255, 255);
+
+        // 4) Allocate the map-data array
         byte[] mapBytes = new byte[TARGET * TARGET];
-        Arrays.fill(mapBytes, (byte) 0);
+        Arrays.fill(mapBytes, whiteColor);
 
-        // 4) Walk every map-pixel, sample the QR module, map to palette index
+        // 5) Walk every map-pixel, sample the QR module, map to palette index
         for (int y = 0; y < TARGET; y++) {
+            int my = Math.floorDiv(y - border, scale);
+            if (my < 0 || my >= mSize) {
+                continue;
+            }
+            int rowOffset = y * TARGET;
             for (int x = 0; x < TARGET; x++) {
-                // Convert canvas-pixel to QR-module coords
-                int mx = (x - border) / scale;
-                int my = (y - border) / scale;
-
-                boolean black = false;
-                if (mx >= 0 && mx < mSize && my >= 0 && my < mSize) {
-                    black = qr.getModule(mx, my);
+                int mx = Math.floorDiv(x - border, scale);
+                if (mx >= 0 && mx < mSize && qr.getModule(mx, my)) {
+                    mapBytes[x + rowOffset] = blackColor;
                 }
-
-                // Black→(0,0,0), White→(255,255,255)
-                int r = black ? 0 : 255;
-                int g = black ? 0 : 255;
-                int b = black ? 0 : 255;
-
-                mapBytes[x + y * TARGET] = MapPalette.matchColor(r, g, b); //noinspection deprecation
             }
         }
 
@@ -54,33 +57,41 @@ public class MapQR {
     }
 
     public static void sendPacketQRMap(byte[] mapBytes, Player player) {
-        // Create a new map data packet
-        WrapperPlayServerMapData mapDataPacket = new WrapperPlayServerMapData(
-                999,
-                (byte) 0,
-                false,
-                true,
-                null,
-                128,
-                128,
-                0,
-                0,
-                mapBytes
-        );
+        if (mapBytes == null || player == null || !player.isOnline()) {
+            return;
+        }
+        SPPlugin.getInstance().getFoliaLib().getScheduler().runAtEntity(player, task -> {
+            if (!player.isOnline()) {
+                return;
+            }
+            // Create a new map data packet
+            WrapperPlayServerMapData mapDataPacket = new WrapperPlayServerMapData(
+                    999,
+                    (byte) 0,
+                    false,
+                    true,
+                    null,
+                    128,
+                    128,
+                    0,
+                    0,
+                    mapBytes
+            );
 
-        PacketEvents.getAPI().getPlayerManager().sendPacket(player, mapDataPacket);
+            PacketEvents.getAPI().getPlayerManager().sendPacket(player, mapDataPacket);
 
-        // Send the map item with fake data to player
-        // TODO: Check server verison => create respective packet, nbt or component
-        NBTCompound compound = new NBTCompound();
-        compound.setTag("map", new NBTInt(999));
-        WrapperPlayServerSetSlot setSlotPacket = new WrapperPlayServerSetSlot(
-                0,
-                0,
-                36,
-                ItemStack.builder().type(ItemTypes.FILLED_MAP).nbt(compound).component(ComponentTypes.MAP_ID, 999).build()
-        );
-        PacketEvents.getAPI().getPlayerManager().sendPacket(player, setSlotPacket);
+            // Send the map item with fake data to the player's currently held hotbar slot
+            int heldHotbarSlot = 36 + player.getInventory().getHeldItemSlot();
+            NBTCompound compound = new NBTCompound();
+            compound.setTag("map", new NBTInt(999));
+            WrapperPlayServerSetSlot setSlotPacket = new WrapperPlayServerSetSlot(
+                    0,
+                    0,
+                    heldHotbarSlot,
+                    ItemStack.builder().type(ItemTypes.FILLED_MAP).nbt(compound).component(ComponentTypes.MAP_ID, 999).build()
+            );
+            PacketEvents.getAPI().getPlayerManager().sendPacket(player, setSlotPacket);
+        });
     }
 
 }

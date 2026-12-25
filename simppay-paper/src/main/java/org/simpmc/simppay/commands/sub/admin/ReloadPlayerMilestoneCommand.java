@@ -18,15 +18,18 @@ public class ReloadPlayerMilestoneCommand {
                 .executes(ReloadPlayerMilestoneCommand::execute);
     }
 
-    public static void execute(CommandSender player, CommandArguments args) {
+    public static void execute(CommandSender sender, CommandArguments args) {
         SPPlugin plugin = SPPlugin.getInstance();
 
         String playerTarget = (String) args.get("player");
-        SPPlayer spPlayer = plugin.getDatabaseService().getPlayerService().findByName(playerTarget);
-        if (spPlayer == null) {
-            MessageUtil.sendMessage(player, "Player not found");
-            return;
-        }
-        plugin.getMilestoneService().loadPlayerMilestone(spPlayer.getUuid());
+        plugin.getFoliaLib().getScheduler().runAsync(task -> {
+            SPPlayer spPlayer = plugin.getDatabaseService().getPlayerService().findByName(playerTarget);
+            if (spPlayer == null) {
+                MessageUtil.sendMessage(sender, "Player not found");
+                return;
+            }
+            plugin.getMilestoneService().loadPlayerMilestone(spPlayer.getUuid());
+            MessageUtil.sendMessage(sender, "<color:#B3E664>Đã tải lại mốc nạp cho người chơi <white>" + spPlayer.getName() + "<color:#B3E664>!");
+        });
     }
 }

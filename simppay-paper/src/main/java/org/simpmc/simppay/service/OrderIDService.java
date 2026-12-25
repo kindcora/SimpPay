@@ -4,6 +4,8 @@ import org.simpmc.simppay.SPPlugin;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class OrderIDService {
@@ -13,6 +15,7 @@ public class OrderIDService {
 
     // Thread-safe counter
     private static final AtomicLong counter = new AtomicLong(0);
+    private static final Object FILE_LOCK = new Object();
 
     // File where the counter is persisted
     private static File dataFile;
@@ -22,28 +25,49 @@ public class OrderIDService {
      * It will create the data folder/file if needed and load the last saved ID.
      */
     public static void init(SPPlugin plugin) {
-        // Ensure data folder exists
-        if (!plugin.getDataFolder().exists()) {
-            plugin.getDataFolder().mkdirs();
-        }
-        dataFile = new File(plugin.getDataFolder(), FILE_NAME);
+        init(plugin.getDataFolder(), plugin.getLogger());
+    }
 
-        // If file doesn't exist, create it with a zero
-        if (!dataFile.exists()) {
-            try (Writer w = new OutputStreamWriter(new FileOutputStream(dataFile), StandardCharsets.UTF_8)) {
-                w.write("0");
-            } catch (IOException e) {
-                plugin.getLogger().severe("Could not create " + FILE_NAME + ": " + e.getMessage());
+    static void init(File dataFolder, java.util.logging.Logger logger) {
+        synchronized (FILE_LOCK) {
+            counter.set(0);
+            // Ensure data folder exists
+            if (!dataFolder.exists()) {
+                dataFolder.mkdirs();
+            }
+            dataFile = new File(dataFolder, FILE_NAME);
+
+            // If file doesn't exist, create it with a zero
+            if (!dataFile.exists()) {
+                try (Writer w = new OutputStreamWriter(new FileOutputStream(dataFile), StandardCharsets.UTF_8)) {
+                    w.write("0");
+                } catch (IOException e) {
+                    logSevere(logger, "Could not create " + FILE_NAME + ": " + e.getMessage());
+                }
+            }
+
+            // Load last ID
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(dataFile), StandardCharsets.UTF_8))) {
+                String line = r.readLine();
+                if (line != null && !line.trim().isEmpty()) {
+                    long last = Long.parseLong(line.trim());
+                    counter.set(Math.max(0L, last));
+                }
+            } catch (Exception e) {
+                long fallbackSeed = System.currentTimeMillis() / 1000L;
+                counter.set(fallbackSeed);
+                logSevere(logger, "Corrupted " + FILE_NAME + " (" + e.getMessage()
+                        + "); falling back to epoch-seconds seed " + fallbackSeed + " to avoid PayOS orderCode 231 collision.");
+                saveCurrent();
             }
         }
+    }
 
-        // Load last ID
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(dataFile), StandardCharsets.UTF_8))) {
-            String line = r.readLine();
-            long last = Long.parseLong(line.trim());
-            counter.set(last);
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not load last ID from " + FILE_NAME + ": " + e.getMessage());
+    private static void logSevere(java.util.logging.Logger logger, String message) {
+        if (logger != null) {
+            logger.severe(message);
+        } else {
+            System.err.println(message);
         }
     }
 
@@ -60,14 +84,24 @@ public class OrderIDService {
 
     // Atomically writes the current counter value to disk
     public static void saveCurrent() {
-        if (dataFile == null) {
-            return;
-        }
-        try (Writer w = new OutputStreamWriter(new FileOutputStream(dataFile, false), StandardCharsets.UTF_8)) {
-            w.write(Long.toString(counter.get()));
-        } catch (IOException e) {
-            // Best effort: log to console
-            System.err.println("Failed to save ID to " + FILE_NAME + ": " + e.getMessage());
+        synchronized (FILE_LOCK) {
+            if (dataFile == null) {
+                return;
+            }
+            File tempFile = new File(dataFile.getParentFile(), FILE_NAME + ".tmp");
+            try {
+                try (Writer w = new OutputStreamWriter(new FileOutputStream(tempFile, false), StandardCharsets.UTF_8)) {
+                    w.write(Long.toString(counter.get()));
+                }
+                try {
+                    Files.move(tempFile.toPath(), dataFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException atomicEx) {
+                    Files.move(tempFile.toPath(), dataFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (IOException e) {
+                // Best effort: log to console
+                System.err.println("Failed to save ID to " + FILE_NAME + ": " + e.getMessage());
+            }
         }
     }
 }

@@ -1,6 +1,8 @@
 package org.simpmc.simppay.service.database;
 
 import com.j256.ormlite.dao.Dao;
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.database.entities.SPPlayer;
@@ -22,15 +24,49 @@ public class PlayerService {
     /**
      * Finds a SPPlayer entity by UUID (stored as String in the database).
      *
-     * @param uuid the player's UUID in string form
+     * @param uuid the player's UUID
      * @return the matching SPPlayer entity, or null if not found
      */
     public SPPlayer findByUuid(UUID uuid) {
+        if (uuid == null) {
+            return null;
+        }
         try {
             return playerDao.queryForId(uuid);
         } catch (SQLException e) {
             e.printStackTrace();
             return null;
+        }
+    }
+
+    /**
+     * Finds a SPPlayer entity by UUID, creating one if it does not yet exist in the database.
+     */
+    public SPPlayer findOrCreateByUuid(UUID uuid) {
+        if (uuid == null) {
+            return null;
+        }
+        SPPlayer existing = findByUuid(uuid);
+        if (existing != null) {
+            return existing;
+        }
+        Player online = Bukkit.getPlayer(uuid);
+        String name;
+        if (online != null) {
+            name = online.getName();
+        } else {
+            OfflinePlayer offline = Bukkit.getOfflinePlayer(uuid);
+            name = offline.getName() != null ? offline.getName() : uuid.toString();
+        }
+        SPPlayer created = new SPPlayer();
+        created.setUuid(uuid);
+        created.setName(name);
+        try {
+            playerDao.createOrUpdate(created);
+            return created;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return findByUuid(uuid);
         }
     }
 
@@ -41,6 +77,9 @@ public class PlayerService {
      * @return the matching SPPlayer entity, or null if not found
      */
     public SPPlayer findByName(String name) {
+        if (name == null) {
+            return null;
+        }
         try {
             return playerDao.queryBuilder().where().eq("name", name).queryForFirst();
         } catch (SQLException e) {
@@ -56,7 +95,7 @@ public class PlayerService {
      * @return true if the SPPlayer entity exists, false otherwise
      */
     public boolean exists(Player player) {
-        return findByUuid(player.getUniqueId()) != null;
+        return player != null && findByUuid(player.getUniqueId()) != null;
     }
 
     /**
@@ -66,12 +105,11 @@ public class PlayerService {
      * @param player the player interface (contains UUID, name, etc.)
      */
     public void createPlayer(Player player) {
+        if (player == null) {
+            return;
+        }
         try {
-            if (!exists(player)) {
-                playerDao.create(new SPPlayer(player));
-            } else {
-                updatePlayerName(player);
-            }
+            playerDao.createOrUpdate(new SPPlayer(player));
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -83,6 +121,9 @@ public class PlayerService {
      * @param player the player whose name should be updated
      */
     public void updatePlayerName(Player player) {
+        if (player == null) {
+            return;
+        }
         try {
             SPPlayer existing = findByUuid(player.getUniqueId());
             if (existing != null) {
@@ -100,6 +141,9 @@ public class PlayerService {
      * @param player the player to remove
      */
     public void deletePlayer(Player player) {
+        if (player == null) {
+            return;
+        }
         try {
             SPPlayer existing = findByUuid(player.getUniqueId());
             if (existing != null) {
@@ -110,12 +154,11 @@ public class PlayerService {
         }
     }
 
-    //             if (spPlayer != null && !spPlayer.isFirstCharge()) {
-    //                plugin.getPlayerService().setFirstCharge(spPlayer);
-    //             }
     public void setFirstCharge(SPPlayer spPlayer) {
+        if (spPlayer == null) {
+            return;
+        }
         try {
-            // check if key is true
             SPPlugin.getInstance().getDatabaseService().getPlayerDataService().upsertKeyValue(spPlayer, "first_charge", "true");
         } catch (SQLException e) {
             e.printStackTrace();
@@ -123,13 +166,12 @@ public class PlayerService {
     }
 
     public boolean hasFirstCharge(SPPlayer spPlayer) {
-        try {
-            // check if key is true
-            String value = SPPlugin.getInstance().getDatabaseService().getPlayerDataService().getValue(spPlayer, "first_charge");
-            if (value != null && value.equals("true")) {
-                return true;
-            }
+        if (spPlayer == null) {
             return false;
+        }
+        try {
+            String value = SPPlugin.getInstance().getDatabaseService().getPlayerDataService().getValue(spPlayer, "first_charge");
+            return "true".equalsIgnoreCase(value);
         } catch (SQLException e) {
             e.printStackTrace();
             return false;

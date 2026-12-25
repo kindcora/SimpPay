@@ -27,10 +27,11 @@ import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class ConfigManager {
-    // holds loaded config instances
-    private static final Map<Class<?>, Object> configs = new HashMap<>();
+    // holds loaded config instances (thread-safe for async reloads and reads)
+    private static final Map<Class<?>, Object> configs = new ConcurrentHashMap<>();
     @Getter
     private static ConfigManager instance;
     private final SPPlugin plugin;
@@ -103,37 +104,46 @@ public class ConfigManager {
     }
 
 
-    @SuppressWarnings("unchecked")
     private void registerAll() {
         plugin.getLogger().info("Loading all configurations");
         for (Class<?> rawClass : configClasses) {
-            // capture wildcard and process each
-            registerConfig((Class<Object>) rawClass);
+            registerConfig(rawClass);
         }
         plugin.getLogger().info("All configurations loaded successfully");
     }
 
-    private <T> void registerConfig(Class<T> cfgClass) {
+    private <T> T loadConfig(Class<T> cfgClass) {
         Path path = configPaths.get(cfgClass);
-
         YamlConfigurationStore<T> store = new YamlConfigurationStore<>(cfgClass, properties);
-
         store.update(path);
+        return store.load(path);
+    }
 
-        // load (with properties on first load)
-        T loaded = store.load(path);
-        configs.put(cfgClass, loaded);
+    private <T> void registerConfig(Class<T> cfgClass) {
+        T loaded = loadConfig(cfgClass);
+        if (loaded != null) {
+            configs.put(cfgClass, loaded);
+        }
     }
 
     /**
-     * Reload all configs (e.g. on /simppayadmin reload)
+     * Reload all configs (e.g. on /simppayadmin reload) without wiping active configs mid-reload.
      */
-    public void reloadAll() {
-        configs.clear();
+    public synchronized void reloadAll() {
         plugin.getLogger().info("Reloading all configurations");
+        Map<Class<?>, Object> reloaded = new HashMap<>();
         for (Class<?> rawClass : configClasses) {
-            registerConfig(rawClass);
+            try {
+                Object loaded = loadConfig(rawClass);
+                if (loaded != null) {
+                    reloaded.put(rawClass, loaded);
+                }
+            } catch (Exception e) {
+                plugin.getLogger().warning("Failed to reload config " + rawClass.getSimpleName() + ": " + e.getMessage());
+                e.printStackTrace();
+            }
         }
+        configs.putAll(reloaded);
         plugin.getLogger().info("All configurations reloaded successfully");
     }
 

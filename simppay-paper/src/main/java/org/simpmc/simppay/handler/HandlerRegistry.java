@@ -25,6 +25,12 @@ public class HandlerRegistry {
         }
     }
 
+    public HandlerRegistry(PaymentHandler cardHandler, PaymentHandler bankHandler, CoinsHandler coinHandler) {
+        this.cardHandler = cardHandler;
+        this.bankHandler = bankHandler;
+        this.coinHandler = coinHandler;
+    }
+
     // Only call this once
     private void init() throws NoSuchMethodException, InvocationTargetException, InstantiationException, IllegalAccessException {
 

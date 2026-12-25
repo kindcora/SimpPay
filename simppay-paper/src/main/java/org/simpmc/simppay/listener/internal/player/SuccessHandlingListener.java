@@ -2,6 +2,7 @@ package org.simpmc.simppay.listener.internal.player;
 
 import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -9,9 +10,11 @@ import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.config.ConfigManager;
 import org.simpmc.simppay.config.types.CoinsConfig;
 import org.simpmc.simppay.config.types.MessageConfig;
+import org.simpmc.simppay.config.types.data.SoundConfig;
 import org.simpmc.simppay.data.PaymentStatus;
 import org.simpmc.simppay.data.PaymentType;
 import org.simpmc.simppay.data.card.CardPrice;
+import org.simpmc.simppay.event.PaymentFailedEvent;
 import org.simpmc.simppay.event.PaymentQueueSuccessEvent;
 import org.simpmc.simppay.event.PaymentSuccessEvent;
 import org.simpmc.simppay.model.detail.BankingDetail;
@@ -20,12 +23,17 @@ import org.simpmc.simppay.util.MessageUtil;
 import org.simpmc.simppay.util.SoundUtil;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 
 // Handle all success event targeted to players
 
 public class SuccessHandlingListener implements Listener {
+    private final Set<UUID> creditedPayments = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> commandExecutedPayments = ConcurrentHashMap.newKeySet();
+
     public SuccessHandlingListener(SPPlugin plugin) {
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
     }
@@ -36,13 +44,41 @@ public class SuccessHandlingListener implements Listener {
 
         plugin.getPaymentService().getPayments().remove(event.getPayment().getPaymentID());
 
-        if (event.getPaymentType() == PaymentType.BANKING) {
-            SPPlugin.getInstance().getPaymentService().clearPlayerBankCache(event.getPlayerUUID());
+        if (event.getPaymentType() == PaymentType.CARD) {
+            plugin.getPaymentService().releaseCardSession(event.getPayment());
+        } else if (event.getPaymentType() == PaymentType.BANKING) {
+            plugin.getPaymentService().clearPlayerBankCache(event.getPlayerUUID(), event.getPaymentID());
             Player player = Bukkit.getPlayer(event.getPlayerUUID());
             if (player != null) {
-                player.updateInventory(); // update the fake qr map to normal item
+                plugin.getFoliaLib().getScheduler().runAtEntity(player, task -> player.updateInventory()); // update the fake qr map to normal item
             }
 
+        }
+    }
+
+    @EventHandler
+    public void handlePaymentFailed(PaymentFailedEvent event) {
+        SPPlugin plugin = SPPlugin.getInstance();
+        MessageConfig config = ConfigManager.getInstance().getConfig(MessageConfig.class);
+
+        plugin.getPaymentService().getPayments().remove(event.getPaymentID());
+
+        if (event.getPaymentType() == PaymentType.BANKING) {
+            plugin.getPaymentService().clearPlayerBankCache(event.getPlayerUUID(), event.getPaymentID());
+            Player player = Bukkit.getPlayer(event.getPlayerUUID());
+            if (player != null) {
+                plugin.getFoliaLib().getScheduler().runAtEntity(player, task -> player.updateInventory());
+            }
+            if (config != null) {
+                MessageUtil.sendMessage(event.getPlayerUUID(), config.cancelBanking);
+                playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.FAILED);
+            }
+        } else if (event.getPaymentType() == PaymentType.CARD) {
+            plugin.getPaymentService().releaseCardSession(event.getPayment());
+            if (config != null) {
+                MessageUtil.sendMessage(event.getPlayerUUID(), config.failedCard);
+                playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.FAILED);
+            }
         }
     }
 
@@ -50,8 +86,10 @@ public class SuccessHandlingListener implements Listener {
     @EventHandler
     public void notifyPlayer(PaymentSuccessEvent event) {
         // notify player
-        SPPlugin plugin = SPPlugin.getInstance();
         MessageConfig config = ConfigManager.getInstance().getConfig(MessageConfig.class);
+        if (config == null) {
+            return;
+        }
         String formattedAmount = String.format("%,.0f", event.getAmount());
         if (event.getPaymentType() == PaymentType.CARD) {
             if (event.isWrongPrice()) {
@@ -59,67 +97,88 @@ public class SuccessHandlingListener implements Listener {
             } else {
                 MessageUtil.sendMessage(event.getPlayerUUID(), config.successPayment.replace("<amount>", formattedAmount));
             }
-            SoundUtil.sendSound(event.getPlayerUUID(), config.soundEffect.get(PaymentStatus.SUCCESS).toSound());
+            playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.SUCCESS);
         }
         if (event.getPaymentType() == PaymentType.BANKING) {
             MessageUtil.sendMessage(event.getPlayerUUID(), config.successPayment.replace("<amount>", formattedAmount));
-            SoundUtil.sendSound(event.getPlayerUUID(), config.soundEffect.get(PaymentStatus.SUCCESS).toSound());
+            playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.SUCCESS);
         }
     }
 
     @EventHandler
     public void giveCoins(PaymentSuccessEvent event) {
+        UUID paymentID = event.getPaymentID();
+        if (paymentID == null || !creditedPayments.add(paymentID)) {
+            return;
+        }
         SPPlugin plugin = SPPlugin.getInstance();
         UUID playerUUID = event.getPlayerUUID();
         CoinsConfig coinsConfig = ConfigManager.getInstance().getConfig(CoinsConfig.class);
+        if (coinsConfig == null || event.getPaymentDetail() == null) {
+            return;
+        }
         long givenCoins = 0;
-        if (event.getPaymentType() == PaymentType.CARD) {
-            CardDetail cardDetail = (CardDetail) event.getPaymentDetail();
-            long baseCoin = coinsConfig.cardToCoins.get(cardDetail.getPrice());
-            if (baseCoin == 0) {
-                return;
-            }
-            givenCoins = baseCoin + (long) (baseCoin * coinsConfig.getPromoRate());
+        if (event.getPaymentType() == PaymentType.CARD && event.getPaymentDetail() instanceof CardDetail cardDetail) {
+            givenCoins = coinsConfig.calculateCardCoins(cardDetail.getPrice());
+        } else if (event.getPaymentType() == PaymentType.BANKING && event.getPaymentDetail() instanceof BankingDetail bankDetail) {
+            givenCoins = coinsConfig.calculateBankCoins(bankDetail.getAmount());
         }
-        if (event.getPaymentType() == PaymentType.BANKING) {
-            BankingDetail bankDetail = (BankingDetail) event.getPaymentDetail();
-            //  "- Số xu nhận được = Số xu tiêu chuẩn + Số xu được nhận thêm + (Số tiền nạp chuyển khoản / 1000) × Khuyến mãi)",
-            //    "Trong đó:",
-            //     "- Số xu tiêu chuẩn = (Số tiền nạp chuyển khoản / 1000) x Tỷ lệ tiêu chuẩn cho chuyển khoản",
-            //     "- Số xu được nhận thêm = (Số tiền nạp chuyển khoản / 1000) × Tỷ lệ nhận thêm cho chuyển khoản",
-            // Xu tiêu chuẩn sẽ được làm gốc để tính cho khuyến mãi và xu nhận thêm
-            long baseCoin = (long) ((bankDetail.getAmount() / 1000) * coinsConfig.baseBankRate);
-            long bonusCoin = (long) ((bankDetail.getAmount() / 1000) * coinsConfig.extraBankRate) + (long) ((bankDetail.getAmount() / 1000) * coinsConfig.getPromoRate());
-            givenCoins = baseCoin + bonusCoin;
-            if (baseCoin == 0 || baseCoin < 0) {
-                return;
-            }
+        if (givenCoins <= 0) {
+            return;
         }
-        long finalGivenCoins = givenCoins;
+        if (givenCoins > Integer.MAX_VALUE) {
+            plugin.getLogger().warning("[SimpPay-Audit] Computed coins (" + givenCoins + ") exceeds Integer.MAX_VALUE for payment="
+                    + paymentID + ", player=" + playerUUID + "; clamping to " + Integer.MAX_VALUE);
+        }
+        int coinsToGive = (int) Math.min(givenCoins, Integer.MAX_VALUE);
+        String refID = event.getPaymentDetail().getRefID();
+        plugin.getLogger().info("[SimpPay-Audit] Crediting payment=" + paymentID
+                + ", player=" + playerUUID
+                + ", type=" + event.getPaymentType()
+                + ", amount=" + event.getAmount()
+                + ", coins=" + coinsToGive
+                + ", refID=" + refID);
         plugin.getFoliaLib().getScheduler().runAsync(task -> {
-            // TODO: Might need change to sync because some plugin will not support running async, for example: CoinsEngine
-            plugin.getPaymentService().getHandlerRegistry().getCoinHandler().give(playerUUID, (int) finalGivenCoins);
+            try {
+                // TODO: Might need change to sync because some plugin will not support running async, for example: CoinsEngine
+                plugin.getPaymentService().getHandlerRegistry().getCoinHandler().give(playerUUID, coinsToGive);
+            } catch (Exception e) {
+                plugin.getLogger().severe("[SimpPay-Audit] FAILED to grant coins for payment=" + paymentID
+                        + ", player=" + playerUUID
+                        + ", coins=" + coinsToGive
+                        + ", refID=" + refID + ": " + e.getMessage());
+                e.printStackTrace();
+            }
         });
     }
 
     @EventHandler
     public void runCommand(PaymentSuccessEvent event) {
+        UUID paymentID = event.getPaymentID();
+        if (paymentID == null || !commandExecutedPayments.add(paymentID)) {
+            return;
+        }
         // handle success
         SPPlugin plugin = SPPlugin.getInstance();
-        Player player = Bukkit.getPlayer(event.getPlayerUUID());
-        MessageConfig config = ConfigManager.getInstance().getConfig(MessageConfig.class);
+        OfflinePlayer target = Bukkit.getPlayer(event.getPlayerUUID());
+        if (target == null) {
+            target = Bukkit.getOfflinePlayer(event.getPlayerUUID());
+        }
 
         if (event.getPaymentType() == PaymentType.CARD) {
-            // TODO
-            // run card commands
-            if (event.isWrongPrice() && event.getPaymentDetail() instanceof CardDetail) {
-                CardDetail cardDetail = (CardDetail) event.getPaymentDetail();
-                // give real coins
+            if (event.getPaymentDetail() instanceof CardDetail cardDetail) {
                 CardPrice price = cardDetail.getPrice();
-                List<String> commands = plugin.getConfigManager().getConfig(CoinsConfig.class).cardToCommands.get(price);
+                CoinsConfig coinsConfig = plugin.getConfigManager().getConfig(CoinsConfig.class);
+                List<String> commands = price != null && coinsConfig != null && coinsConfig.cardToCommands != null
+                        ? coinsConfig.cardToCommands.get(price)
+                        : null;
+                if (commands == null || commands.isEmpty()) {
+                    return;
+                }
+                OfflinePlayer finalTarget = target;
                 plugin.getFoliaLib().getScheduler().runLater(task -> {
                     commands.forEach(command -> { // TODO: Add support for player commands ? not sure if needed tbh
-                        String parsed = PlaceholderAPI.setPlaceholders(player, command);
+                        String parsed = PlaceholderAPI.setPlaceholders(finalTarget, command);
                         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
                     });
                 }, 1);
@@ -127,7 +186,6 @@ public class SuccessHandlingListener implements Listener {
         }
         if (event.getPaymentType() == PaymentType.BANKING) {
             // TODO: Add support for banking commands, havent figure out the logic for it yet
-//            MessageUtil.sendMessage(player, config.successPayment.replace("<amount>", String.valueOf(event.getAmount())));
         }
     }
 
@@ -138,13 +196,23 @@ public class SuccessHandlingListener implements Listener {
         // notify player
         if (event.getPaymentType() == PaymentType.CARD) {
             MessageUtil.sendMessage(event.getPlayerUUID(), config.pendingCard);
-            SoundUtil.sendSound(event.getPlayerUUID(), config.soundEffect.get(PaymentStatus.PENDING).toSound());
+            playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.PENDING);
         }
         if (event.getPaymentType() == PaymentType.BANKING) {
             // called when player receive the qr code and the task for checking api is running
             MessageUtil.sendMessage(event.getPlayerUUID(), config.pendingBank);
-            SoundUtil.sendSound(event.getPlayerUUID(), config.soundEffect.get(PaymentStatus.PENDING).toSound());
+            playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.PENDING);
         }
 
+    }
+
+    private void playConfiguredSound(UUID playerUUID, MessageConfig config, PaymentStatus status) {
+        if (config == null || config.soundEffect == null) {
+            return;
+        }
+        SoundConfig soundConfig = config.soundEffect.get(status);
+        if (soundConfig != null) {
+            SoundUtil.sendSound(playerUUID, soundConfig.toSound());
+        }
     }
 }

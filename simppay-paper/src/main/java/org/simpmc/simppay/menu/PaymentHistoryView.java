@@ -36,16 +36,18 @@ public class PaymentHistoryView extends View {
                         String formattedValue = String.format("%,.0f", paymentRecord.getAmount());
                         return formattedValue + "đ";
                     }).replaceStringInName("{card_type}", paymentRecord.getTelco());
-                    List<String> lores = item.getLores().stream()
-                            .map(line ->
-                                    line.replace("{time}", CalendarUtil.getFormattedTimestamp(paymentRecord.getTimestamp().getTime()))
-                                            .replace("{serial}", paymentRecord.getSerial().orElse("0"))
-                                            .replace("{pin}", paymentRecord.getPin().orElse("0"))
-                                            .replace("{api}", paymentRecord.getProvider())
-                                            .replace("{transaction_id}", paymentRecord.getRefId()
-                                            ))
-                            .toList();
-                    item.setLores(lores);
+                    if (item.getLores() != null) {
+                        List<String> lores = item.getLores().stream()
+                                .map(line ->
+                                        line.replace("{time}", CalendarUtil.getFormattedTimestamp(paymentRecord.getTimestamp().getTime()))
+                                                .replace("{serial}", paymentRecord.getSerial().orElse("0"))
+                                                .replace("{pin}", paymentRecord.getPin().orElse("0"))
+                                                .replace("{api}", paymentRecord.getProvider())
+                                                .replace("{transaction_id}", paymentRecord.getRefId()
+                                                ))
+                                .toList();
+                        item.setLores(lores);
+                    }
                     bukkitItemComponentBuilder.withItem(item.getItemStack(ctx.getPlayer()));
                 }
 
@@ -55,14 +57,16 @@ public class PaymentHistoryView extends View {
                                 return formattedValue + "đ";
                             })
                             .replaceStringInName("{card_type}", paymentRecord.getTelco());
-                    List<String> lores = item.getLores().stream()
-                            .map(line ->
-                                    line.replace("{time}", CalendarUtil.getFormattedTimestamp(paymentRecord.getTimestamp().getTime()))
-                                            .replace("{api}", paymentRecord.getProvider())
-                                            .replace("{transaction_id}", paymentRecord.getRefId()
-                                            ))
-                            .toList();
-                    item.setLores(lores);
+                    if (item.getLores() != null) {
+                        List<String> lores = item.getLores().stream()
+                                .map(line ->
+                                        line.replace("{time}", CalendarUtil.getFormattedTimestamp(paymentRecord.getTimestamp().getTime()))
+                                                .replace("{api}", paymentRecord.getProvider())
+                                                .replace("{transaction_id}", paymentRecord.getRefId()
+                                                ))
+                                .toList();
+                        item.setLores(lores);
+                    }
                     bukkitItemComponentBuilder.withItem(item.getItemStack(ctx.getPlayer()));
                 }
             })
@@ -128,15 +132,15 @@ public class PaymentHistoryView extends View {
     private CompletableFuture<List<PaymentRecord>> fetchPaymentRecordsAsync(Context context) {
         return CompletableFuture.supplyAsync(() -> {
             SPPlayer spPlayer;
-            if (context.getInitialData() == null) { // TODO: should be async ?
+            if (context.getInitialData() == null) {
                 spPlayer = SPPlugin.getInstance().getDatabaseService().getPlayerService().findByUuid(context.getPlayer().getUniqueId());
             } else {
                 spPlayer = SPPlugin.getInstance().getDatabaseService().getPlayerService().findByName((String) context.getInitialData());
             }
-            Preconditions.checkNotNull(spPlayer, "Player not found");
-            List<PaymentRecord> paymentRecords = SPPlugin.getInstance().getDatabaseService().getPaymentLogService().getPaymentsByPlayer(spPlayer);
-
-            return paymentRecords;
+            if (spPlayer == null) {
+                return List.of();
+            }
+            return SPPlugin.getInstance().getDatabaseService().getPaymentLogService().getPaymentsByPlayer(spPlayer);
         });
     }
 }

@@ -7,6 +7,7 @@ import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.service.cache.CacheDataService;
 
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class PlaceholderAPIHook extends PlaceholderExpansion {
     private final SPPlugin plugin;
@@ -28,12 +29,12 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
 
     @Override
     public @NotNull String getVersion() {
-        return "1.0";
+        return plugin.getDescription().getVersion();
     }
 
     @Override
     public boolean persist() {
-        return true; //
+        return true;
     }
 
 
@@ -41,46 +42,76 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
     public String onRequest(OfflinePlayer player, @NotNull String identifier) {
 
         CacheDataService cacheDataService = plugin.getCacheDataService();
-
-        // get server_total
-        // %simppay_server_total%
-        if (identifier.equalsIgnoreCase("server_total")) {
-            return cacheDataService.getServerTotalValue().toString(); // cached
-        }
-        // %simppay_server_total_formatted%
-        if (identifier.equalsIgnoreCase("server_total_formatted")) {
-            return String.format("%,d", cacheDataService.getServerTotalValue().get());
-        }
-        // %simppay_bank_total_formatted%
-        if (identifier.equalsIgnoreCase("bank_total_formatted")) {
-            return String.format("%,d", cacheDataService.getBankTotalValue().get());
-        }
-        // %simppay_card_total_formatted%
-        if (identifier.equalsIgnoreCase("card_total_formatted")) {
-            return String.format("%,d", cacheDataService.getCardTotalValue().get());
+        if (cacheDataService == null) {
+            return "0";
         }
 
+        // Server totals
+        switch (identifier.toLowerCase()) {
+            case "server_total":
+                return String.valueOf(cacheDataService.getServerTotalValue().get());
+            case "server_total_formatted":
+                return formatAmount(cacheDataService.getServerTotalValue().get());
+            case "server_daily_total":
+                return String.valueOf(cacheDataService.getServerDailyTotalValue().get());
+            case "server_daily_total_formatted":
+                return formatAmount(cacheDataService.getServerDailyTotalValue().get());
+            case "server_weekly_total":
+                return String.valueOf(cacheDataService.getServerWeeklyTotalValue().get());
+            case "server_weekly_total_formatted":
+                return formatAmount(cacheDataService.getServerWeeklyTotalValue().get());
+            case "server_monthly_total":
+                return String.valueOf(cacheDataService.getServerMonthlyTotalValue().get());
+            case "server_monthly_total_formatted":
+                return formatAmount(cacheDataService.getServerMonthlyTotalValue().get());
+            case "server_yearly_total":
+                return String.valueOf(cacheDataService.getServerYearlyTotalValue().get());
+            case "server_yearly_total_formatted":
+                return formatAmount(cacheDataService.getServerYearlyTotalValue().get());
+            case "bank_total":
+                return String.valueOf(cacheDataService.getBankTotalValue().get());
+            case "bank_total_formatted":
+                return formatAmount(cacheDataService.getBankTotalValue().get());
+            case "card_total":
+                return String.valueOf(cacheDataService.getCardTotalValue().get());
+            case "card_total_formatted":
+                return formatAmount(cacheDataService.getCardTotalValue().get());
+            default:
+                break;
+        }
 
         if (player == null) {
             return null;
         }
 
         UUID uuid = player.getUniqueId();
-        if (!cacheDataService.getPlayerTotalValue().containsKey(uuid)) {
+        AtomicLong totalValue = cacheDataService.getPlayerTotalValue().get(uuid);
+        if (totalValue == null) {
             cacheDataService.addPlayerToQueue(uuid);
             return "Đang load...";
         }
 
-        // %simppay_total%
-        if (identifier.equalsIgnoreCase("total")) {
-            return cacheDataService.getPlayerTotalValue().get(uuid).toString();
-        }
-        // %simppay_total_formatted%
-        if (identifier.equalsIgnoreCase("total_formatted")) {
-            return String.format("%,d", cacheDataService.getPlayerTotalValue().get(uuid).get());
-        }
+        return switch (identifier.toLowerCase()) {
+            case "total" -> String.valueOf(totalValue.get());
+            case "total_formatted" -> formatAmount(totalValue.get());
+            case "daily_total" -> String.valueOf(getOrZero(cacheDataService.getPlayerDailyTotalValue().get(uuid)));
+            case "daily_total_formatted" -> formatAmount(getOrZero(cacheDataService.getPlayerDailyTotalValue().get(uuid)));
+            case "weekly_total" -> String.valueOf(getOrZero(cacheDataService.getPlayerWeeklyTotalValue().get(uuid)));
+            case "weekly_total_formatted" -> formatAmount(getOrZero(cacheDataService.getPlayerWeeklyTotalValue().get(uuid)));
+            case "monthly_total" -> String.valueOf(getOrZero(cacheDataService.getPlayerMonthlyTotalValue().get(uuid)));
+            case "monthly_total_formatted" -> formatAmount(getOrZero(cacheDataService.getPlayerMonthlyTotalValue().get(uuid)));
+            case "yearly_total" -> String.valueOf(getOrZero(cacheDataService.getPlayerYearlyTotalValue().get(uuid)));
+            case "yearly_total_formatted" -> formatAmount(getOrZero(cacheDataService.getPlayerYearlyTotalValue().get(uuid)));
+            default -> null;
+        };
+    }
 
-        return null;
+    private static long getOrZero(AtomicLong value) {
+        return value != null ? value.get() : 0L;
+    }
+
+    private static String formatAmount(long amount) {
+        return String.format("%,d", amount);
     }
 
 }

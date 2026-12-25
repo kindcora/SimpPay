@@ -1,21 +1,25 @@
 package org.simpmc.simppay.service.cache;
 
+import com.tcoded.folialib.wrapper.task.WrappedTask;
 import lombok.Getter;
+import org.bukkit.Bukkit;
 import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.database.entities.SPPlayer;
+import org.simpmc.simppay.service.database.PaymentLogService;
 
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
 
 // TODO: Rewrite this class to use a more efficient data structure, use generics stuff thingy, or libraries
-// TODO: Fix this colossal class, it is a mess !!!!!!
 @Getter
 public class CacheDataService {
 
     private static CacheDataService instance;
     private final ConcurrentLinkedQueue<UUID> playerQueue = new ConcurrentLinkedQueue<>();
+    private final Set<UUID> queuedPlayers = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<UUID, AtomicLong> playerTotalValue = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, AtomicLong> playerDailyTotalValue = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, AtomicLong> playerWeeklyTotalValue = new ConcurrentHashMap<>();
@@ -28,9 +32,10 @@ public class CacheDataService {
     private final AtomicLong serverYearlyTotalValue = new AtomicLong(0);
     private final AtomicLong cardTotalValue = new AtomicLong(0);
     private final AtomicLong bankTotalValue = new AtomicLong(0);
+    private final WrappedTask queueTask;
 
     private CacheDataService() {
-        SPPlugin.getInstance().getFoliaLib().getScheduler().runTimerAsync(task -> processQueue(), 1, 20L);
+        this.queueTask = SPPlugin.getInstance().getFoliaLib().getScheduler().runTimerAsync(this::processQueue, 1L, 20L);
         // Player cache are updated once when player first join
         // and then on PaymentSuccessEvent given there is a player
 
@@ -45,7 +50,19 @@ public class CacheDataService {
         return instance;
     }
 
+    public static synchronized void shutdown() {
+        if (instance != null) {
+            if (instance.queueTask != null) {
+                instance.queueTask.cancel();
+            }
+            instance.clearAllCache();
+            instance = null;
+        }
+    }
+
     public void clearAllCache() {
+        playerQueue.clear();
+        queuedPlayers.clear();
         playerTotalValue.clear();
         playerDailyTotalValue.clear();
         playerWeeklyTotalValue.clear();
@@ -61,6 +78,10 @@ public class CacheDataService {
     }
 
     public void clearPlayerCache(UUID playerUUID) {
+        if (playerUUID == null) {
+            return;
+        }
+        queuedPlayers.remove(playerUUID);
         playerTotalValue.remove(playerUUID);
         playerDailyTotalValue.remove(playerUUID);
         playerWeeklyTotalValue.remove(playerUUID);
@@ -68,75 +89,90 @@ public class CacheDataService {
         playerYearlyTotalValue.remove(playerUUID);
     }
 
-    // Process queue conurrently
+    // Process queue concurrently without duplicates
     public void addPlayerToQueue(UUID playerUUID) {
-        playerQueue.add(playerUUID);
+        if (playerUUID == null) {
+            return;
+        }
+        if (queuedPlayers.add(playerUUID)) {
+            playerQueue.add(playerUUID);
+        }
     }
 
     public void processQueue() {
-        while (!playerQueue.isEmpty()) {
-            SPPlugin plugin = SPPlugin.getInstance();
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (plugin == null || plugin.getDatabaseService() == null) {
+            return;
+        }
+        int maxBatch = playerQueue.size();
+        for (int i = 0; i < maxBatch; i++) {
             UUID playerUUID = playerQueue.poll();
-
-            SPPlayer player = plugin.getDatabaseService().getPlayerService().findByUuid(playerUUID);
-            if (player == null) {
-                // Player not found, re-add to queue
-                playerQueue.add(playerUUID);
-                continue;
+            if (playerUUID == null) {
+                break;
             }
+            queuedPlayers.remove(playerUUID);
+            refreshPlayerCache(playerUUID);
+        }
+    }
 
-            double totalValue = plugin.getDatabaseService().getPaymentLogService().getPlayerTotalAmount(player);
-            if (totalValue != 0) {
-                playerTotalValue.putIfAbsent(playerUUID, new AtomicLong((long) totalValue));
-                updatePlayerTimedValues(playerUUID);
+    public void refreshPlayerCache(UUID playerUUID) {
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (playerUUID == null || plugin == null || plugin.getDatabaseService() == null) {
+            return;
+        }
+        SPPlayer player = plugin.getDatabaseService().getPlayerService().findByUuid(playerUUID);
+        if (player == null) {
+            // Avoid infinite spin for unknown/offline UUIDs; cache 0 so placeholders do not hang
+            if (Bukkit.getPlayer(playerUUID) != null) {
+                player = plugin.getDatabaseService().getPlayerService().findOrCreateByUuid(playerUUID);
+            }
+            if (player == null) {
+                setPlayerCachedAmount(playerTotalValue, playerUUID, 0L);
+                setPlayerCachedAmount(playerDailyTotalValue, playerUUID, 0L);
+                setPlayerCachedAmount(playerWeeklyTotalValue, playerUUID, 0L);
+                setPlayerCachedAmount(playerMonthlyTotalValue, playerUUID, 0L);
+                setPlayerCachedAmount(playerYearlyTotalValue, playerUUID, 0L);
+                return;
             }
         }
+
+        PaymentLogService logService = plugin.getDatabaseService().getPaymentLogService();
+        long totalValue = logService.getPlayerTotalAmount(player).longValue();
+        setPlayerCachedAmount(playerTotalValue, playerUUID, totalValue);
+        updatePlayerTimedValues(playerUUID, player, logService);
     }
 
     public void updateServerDataCache() {
         SPPlugin plugin = SPPlugin.getInstance();
-        serverTotalValue.set(plugin.getDatabaseService().getPaymentLogService().getEntireServerAmount());
-        serverDailyTotalValue.set(plugin.getDatabaseService().getPaymentLogService().getEntireServerDailyAmount());
-        serverWeeklyTotalValue.set(plugin.getDatabaseService().getPaymentLogService().getEntireServerWeeklyAmount());
-        serverMonthlyTotalValue.set(plugin.getDatabaseService().getPaymentLogService().getEntireServerMonthlyAmount());
-        serverYearlyTotalValue.set(plugin.getDatabaseService().getPaymentLogService().getEntireServerYearlyAmount());
-        cardTotalValue.set(plugin.getDatabaseService().getPaymentLogService().getEntireServerCardAmount());
-        bankTotalValue.set(plugin.getDatabaseService().getPaymentLogService().getEntireServerBankAmount());
+        if (plugin == null || plugin.getDatabaseService() == null) {
+            return;
+        }
+        PaymentLogService logService = plugin.getDatabaseService().getPaymentLogService();
+        long bankTotal = logService.getEntireServerBankAmount();
+        long cardTotal = logService.getEntireServerCardAmount();
+        bankTotalValue.set(bankTotal);
+        cardTotalValue.set(cardTotal);
+        serverTotalValue.set(bankTotal + cardTotal);
+        serverDailyTotalValue.set(logService.getEntireServerDailyAmount());
+        serverWeeklyTotalValue.set(logService.getEntireServerWeeklyAmount());
+        serverMonthlyTotalValue.set(logService.getEntireServerMonthlyAmount());
+        serverYearlyTotalValue.set(logService.getEntireServerYearlyAmount());
     }
 
-    private void updatePlayerTimedValues(UUID playerUUID) {
-        SPPlugin plugin = SPPlugin.getInstance();
-        SPPlayer player = plugin.getDatabaseService().getPlayerService().findByUuid(playerUUID);
+    private void updatePlayerTimedValues(UUID playerUUID, SPPlayer player, PaymentLogService logService) {
+        setPlayerCachedAmount(playerDailyTotalValue, playerUUID, logService.getPlayerDailyAmount(player));
+        setPlayerCachedAmount(playerWeeklyTotalValue, playerUUID, logService.getPlayerWeeklyAmount(player));
+        setPlayerCachedAmount(playerMonthlyTotalValue, playerUUID, logService.getPlayerMonthlyAmount(player));
+        setPlayerCachedAmount(playerYearlyTotalValue, playerUUID, logService.getPlayerYearlyAmount(player));
+    }
 
-        playerDailyTotalValue.compute(playerUUID, (k, v) -> {
+    private void setPlayerCachedAmount(ConcurrentHashMap<UUID, AtomicLong> map, UUID playerUUID, long amount) {
+        map.compute(playerUUID, (k, v) -> {
             if (v == null) {
-                return new AtomicLong(plugin.getDatabaseService().getPaymentLogService().getPlayerDailyAmount(player));
+                return new AtomicLong(amount);
             }
-            v.set(plugin.getDatabaseService().getPaymentLogService().getPlayerDailyAmount(player));
+            v.set(amount);
             return v;
         });
-
-        playerWeeklyTotalValue.compute(playerUUID, (k, v) -> {
-            if (v == null) {
-                return new AtomicLong(plugin.getDatabaseService().getPaymentLogService().getPlayerWeeklyAmount(player));
-            }
-            v.set(plugin.getDatabaseService().getPaymentLogService().getPlayerWeeklyAmount(player));
-            return v;
-        });
-        playerMonthlyTotalValue.compute(playerUUID, (k, v) -> {
-            if (v == null) {
-                return new AtomicLong(plugin.getDatabaseService().getPaymentLogService().getPlayerMonthlyAmount(player));
-            }
-            v.set(plugin.getDatabaseService().getPaymentLogService().getPlayerMonthlyAmount(player));
-            return v;
-        });
-        playerYearlyTotalValue.compute(playerUUID, (k, v) -> {
-            if (v == null) {
-                return new AtomicLong(plugin.getDatabaseService().getPaymentLogService().getPlayerYearlyAmount(player));
-            }
-            v.set(plugin.getDatabaseService().getPaymentLogService().getPlayerYearlyAmount(player));
-            return v;
-        });
-
     }
 }

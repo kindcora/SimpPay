@@ -33,14 +33,20 @@ public class PayosResponse {
         @SerializedName("amount")
         private double amount;
 
+        @SerializedName("amountPaid")
+        private long amountPaid;
+
+        @SerializedName("amountRemaining")
+        private long amountRemaining;
+
         @SerializedName("description")
         private String description;
 
         @SerializedName("orderCode")
-        private int orderCode;
+        private long orderCode;
 
-        @SerializedName("curency")
-        private String curency;
+        @SerializedName(value = "currency", alternate = {"curency"})
+        private String currency;
 
         @SerializedName("paymentLinkId")
         private String paymentLinkId;

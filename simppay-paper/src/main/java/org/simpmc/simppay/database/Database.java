@@ -11,7 +11,12 @@ import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.api.DatabaseSettings;
 import org.simpmc.simppay.database.entities.*;
 
+import java.io.File;
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.UUID;
 
 public class Database {
@@ -27,11 +32,15 @@ public class Database {
     @Getter
     private final Dao<SPPlayer, UUID> playerDao;
     @Getter
-    private final Dao<PlayerData, UUID> playerDataDao;
+    private final Dao<PlayerData, Integer> playerDataDao;
 
     public Database(DatabaseSettings db) throws SQLException {
+        this(db, SPPlugin.getInstance() != null ? SPPlugin.getInstance().getDataFolder() : new File("."));
+    }
+
+    public Database(DatabaseSettings db, File h2DataFolder) throws SQLException {
         // Retrieve config values from your ConfigManager
-        // 'database' is used here to determine the type ("mysql" or "sqlite")
+        // 'database' is used here to determine the type ("mysql" or "h2")
         String dbType = db.getType();
         String host = db.getHost();
         int port = db.getPort();
@@ -55,7 +64,11 @@ public class Database {
             config.addDataSourceProperty("prepStmtCacheSize", "250");
             config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
         } else if (dbType.equalsIgnoreCase("h2")) {
-            jdbcUrl = "jdbc:h2:file:" + SPPlugin.getInstance().getDataFolder().getAbsolutePath() + "/simppay.db;AUTO_SERVER=TRUE;DB_CLOSE_ON_EXIT=TRUE";
+            if (h2DataFolder != null && !h2DataFolder.exists()) {
+                h2DataFolder.mkdirs();
+            }
+            String folderPath = h2DataFolder != null ? h2DataFolder.getAbsolutePath() : ".";
+            jdbcUrl = "jdbc:h2:file:" + folderPath + "/simppay.db;AUTO_SERVER=TRUE;DB_CLOSE_ON_EXIT=TRUE";
             driverClassName = "org.h2.Driver";
         } else {
             throw new RuntimeException("Unsupported database type: " + dbType);
@@ -73,23 +86,65 @@ public class Database {
         config.setMaxLifetime(1800000);       // 30 minutes
 
         dataSource = new HikariDataSource(config);
-        connectionSource = new DataSourceConnectionSource(dataSource, jdbcUrl);
+        try {
+            connectionSource = new DataSourceConnectionSource(dataSource, jdbcUrl);
 
-        // Create tables if they do not exist
+            // Create tables if they do not exist
+            TableUtils.createTableIfNotExists(connectionSource, SPPlayer.class);
+            TableUtils.createTableIfNotExists(connectionSource, BankingPayment.class);
+            TableUtils.createTableIfNotExists(connectionSource, CardPayment.class);
+            TableUtils.createTableIfNotExists(connectionSource, PlayerStreakPayment.class);
+            TableUtils.createTableIfNotExists(connectionSource, PlayerData.class);
 
-        TableUtils.createTableIfNotExists(connectionSource, SPPlayer.class);
-        TableUtils.createTableIfNotExists(connectionSource, BankingPayment.class);
-        TableUtils.createTableIfNotExists(connectionSource, CardPayment.class);
-        TableUtils.createTableIfNotExists(connectionSource, PlayerStreakPayment.class);
-        TableUtils.createTableIfNotExists(connectionSource, PlayerData.class);
+            // Idempotently create performance indexes (safe across H2 and MySQL restarts)
+            ensureIndex("banking_payments", "idx_banking_payments_player_uuid", "player_uuid");
+            ensureIndex("banking_payments", "idx_banking_payments_timestamp", "timestamp");
+            ensureIndex("card_payments", "idx_card_payments_player_uuid", "player_uuid");
+            ensureIndex("card_payments", "idx_card_payments_timestamp", "timestamp");
 
-        // Create the DAOs
-        playerDao = DaoManager.createDao(connectionSource, SPPlayer.class);
-        bankDao = DaoManager.createDao(connectionSource, BankingPayment.class);
-        cardDao = DaoManager.createDao(connectionSource, CardPayment.class);
-        streakDao = DaoManager.createDao(connectionSource, PlayerStreakPayment.class);
-        playerDataDao = DaoManager.createDao(connectionSource, PlayerData.class);
+            // Create the DAOs
+            playerDao = DaoManager.createDao(connectionSource, SPPlayer.class);
+            bankDao = DaoManager.createDao(connectionSource, BankingPayment.class);
+            cardDao = DaoManager.createDao(connectionSource, CardPayment.class);
+            streakDao = DaoManager.createDao(connectionSource, PlayerStreakPayment.class);
+            playerDataDao = DaoManager.createDao(connectionSource, PlayerData.class);
+        } catch (SQLException | RuntimeException e) {
+            dataSource.close();
+            throw e;
+        }
+    }
 
+    private void ensureIndex(String tableName, String indexName, String columnName) {
+        try (Connection conn = dataSource.getConnection()) {
+            if (indexExists(conn, tableName, indexName)) {
+                return;
+            }
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("CREATE INDEX " + indexName + " ON " + tableName + " (" + columnName + ")");
+            }
+        } catch (SQLException e) {
+            // Non-fatal: table still works without index or index already exists under another case/name
+            SPPlugin plugin = SPPlugin.getInstance();
+            if (plugin != null) {
+                plugin.getLogger().fine("Skipped creating index " + indexName + " on " + tableName + ": " + e.getMessage());
+            }
+        }
+    }
+
+    private boolean indexExists(Connection conn, String tableName, String indexName) throws SQLException {
+        DatabaseMetaData meta = conn.getMetaData();
+        String[] tableCandidates = new String[]{tableName, tableName.toUpperCase()};
+        for (String candidate : tableCandidates) {
+            try (ResultSet rs = meta.getIndexInfo(conn.getCatalog(), null, candidate, false, false)) {
+                while (rs.next()) {
+                    String existing = rs.getString("INDEX_NAME");
+                    if (existing != null && existing.equalsIgnoreCase(indexName)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**

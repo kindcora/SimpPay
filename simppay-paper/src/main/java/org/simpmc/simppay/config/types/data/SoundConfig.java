@@ -17,9 +17,12 @@ public class SoundConfig {
     public float pitch;
 
     public Sound toSound() {
+        if (key == null) {
+            return null;
+        }
         return Sound.sound(
                 key,
-                Sound.Source.valueOf("MASTER"),
+                Sound.Source.MASTER,
                 volume,
                 pitch
         );

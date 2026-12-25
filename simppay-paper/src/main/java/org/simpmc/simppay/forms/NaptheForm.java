@@ -7,6 +7,7 @@ import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.config.ConfigManager;
 import org.simpmc.simppay.config.types.CardConfig;
 import org.simpmc.simppay.config.types.MessageConfig;
+import org.simpmc.simppay.config.types.data.SoundConfig;
 import org.simpmc.simppay.data.PaymentStatus;
 import org.simpmc.simppay.data.card.CardPrice;
 import org.simpmc.simppay.data.card.CardType;
@@ -21,7 +22,7 @@ import java.util.UUID;
 
 public class NaptheForm {
     public static CustomForm getNapTheForm(Player player) {
-        List<String> cardTypes = ConfigManager.getInstance().getConfig(CardConfig.class).getEnabledCardTypes().stream().map(card -> card.name()).toList();
+        List<String> cardTypes = ConfigManager.getInstance().getConfig(CardConfig.class).getEnabledCardTypes().stream().map(Enum::name).toList();
         return CustomForm.builder()
                 .title("SimpPay - Nạp thẻ")
                 .dropdown("Loại Thẻ", cardTypes)
@@ -31,39 +32,60 @@ public class NaptheForm {
                 .input("Mã Thẻ", "Nhập mã PIN của thẻ")
                 .label("Bấm Submit để nạp thẻ")
                 .validResultHandler((customForm, res) -> {
-                    CardType type = CardType.fromString(cardTypes.get(res.asDropdown()));
-                    CardPrice amount = CardPrice.getCardPriceByIndex(res.asDropdown());
-                    String serial = res.asInput();
-                    String pin = res.asInput();
+                    SPPlugin plugin = SPPlugin.getInstance();
                     MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
+                    int typeIdx = res.asDropdown();
+                    int priceIdx = res.asDropdown();
+                    String rawSerial = res.asInput();
+                    String rawPin = res.asInput();
+                    String serial = rawSerial != null ? rawSerial.trim() : "";
+                    String pin = rawPin != null ? rawPin.trim() : "";
 
-                    if (serial == null || pin == null) {
-                        player.sendMessage(MessageUtil.getComponentParsed(messageConfig.invalidParam, player));
+                    if (typeIdx < 0 || typeIdx >= cardTypes.size()) {
+                        MessageUtil.sendMessage(player, messageConfig.invalidParam);
                         return;
                     }
-                    UUID uuid = UUID.nameUUIDFromBytes(serial.getBytes()); // payment uuid is based on serial number of the card
+                    CardType type = CardType.fromString(cardTypes.get(typeIdx));
+                    CardPrice amount = CardPrice.getCardPriceByIndex(priceIdx);
+
+                    if (amount == null || serial.isEmpty() || pin.isEmpty() || !serial.matches("\\d+") || !pin.matches("\\d+")) {
+                        MessageUtil.sendMessage(player, messageConfig.invalidParam);
+                        return;
+                    }
+                    UUID uuid = UUID.randomUUID();
+                    UUID playerUUID = player.getUniqueId();
                     PaymentDetail detail = CardDetail.builder()
                             .serial(serial)
                             .pin(pin)
                             .price(amount)
                             .type(type)
                             .build();
-                    Payment payment = new Payment(uuid, player.getUniqueId(), detail);
-                    if (SPPlugin.getInstance().getPaymentService().getPayments().containsKey(payment.getPaymentID())) {
+                    Payment payment = new Payment(uuid, playerUUID, detail);
+                    if (!plugin.getPaymentService().tryRegisterCardSession(payment)) {
                         MessageUtil.sendMessage(player, messageConfig.pendingCard);
-                        SoundUtil.sendSound(player, messageConfig.soundEffect.get(PaymentStatus.PENDING).toSound());
+                        playSound(playerUUID, messageConfig, PaymentStatus.PENDING);
                         return;
                     }
 
-                    PaymentStatus status = SPPlugin.getInstance().getPaymentService().sendCard(payment);
-
-                    if (status == PaymentStatus.FAILED) {
-                        MessageUtil.sendMessage(player, messageConfig.failedCard);
-                        SoundUtil.sendSound(player, messageConfig.soundEffect.get(PaymentStatus.FAILED).toSound());
-                    }
-                    return;
-
+                    plugin.getFoliaLib().getScheduler().runAsync(task -> {
+                        PaymentStatus status = plugin.getPaymentService().sendCard(payment);
+                        if (status != PaymentStatus.PENDING) {
+                            plugin.getPaymentService().releaseCardSession(payment);
+                            MessageUtil.sendMessage(playerUUID, messageConfig.failedCard);
+                            playSound(playerUUID, messageConfig, PaymentStatus.FAILED);
+                        }
+                    });
                 })
                 .build();
+    }
+
+    private static void playSound(UUID playerUUID, MessageConfig config, PaymentStatus status) {
+        if (config == null || config.soundEffect == null) {
+            return;
+        }
+        SoundConfig sound = config.soundEffect.get(status);
+        if (sound != null) {
+            SoundUtil.sendSound(playerUUID, sound.toSound());
+        }
     }
 }

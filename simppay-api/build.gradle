@@ -15,4 +15,13 @@ dependencies {
 
     compileOnly 'org.projectlombok:lombok:1.18.38'
     annotationProcessor 'org.projectlombok:lombok:1.18.38'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'com.google.code.gson:gson:2.13.1'
+    testImplementation 'commons-codec:commons-codec:1.18.0'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }

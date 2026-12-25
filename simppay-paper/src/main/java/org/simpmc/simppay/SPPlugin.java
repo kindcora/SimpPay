@@ -55,6 +55,7 @@ public final class SPPlugin extends JavaPlugin {
     private MilestoneService milestoneService;
     @Getter
     private DatabaseService databaseService;
+    private HookManager hookManager;
     private boolean dev = false;
     @Getter
     private ViewFrame viewFrame;
@@ -69,19 +70,16 @@ public final class SPPlugin extends JavaPlugin {
         commandHandler.onLoad();
     }
 
-    // TODO: A fking mess, please fix
     @Override
     public void onEnable() {
-        // Reset config
+        instance = this;
         PacketEvents.getAPI().init();
         registerMetrics();
         if (getServer().getPluginManager().getPlugin("floodgate") != null) {
             floodgateEnabled = true;
             getLogger().info("Enabled floodgate support");
         }
-        // Thanks CHATGPT, qua met r
         OrderIDService.init(this);
-        instance = this;
         foliaLib = new FoliaLib(this);
         // Plugin startup logic
         configManager = new ConfigManager(this);
@@ -89,14 +87,14 @@ public final class SPPlugin extends JavaPlugin {
             DatabaseSettings databaseConf = ConfigManager.getInstance().getConfig(DatabaseConfig.class);
             database = new Database(databaseConf);
         } catch (RuntimeException | SQLException e) {
-            getLogger().warning("ChuyenXu failed to connect to database");
+            getLogger().warning("SimpPay failed to connect to database");
             this.getServer().getPluginManager().disablePlugin(this);
             e.printStackTrace();
-            throw new RuntimeException(e);
+            return;
         }
-        cacheDataService = CacheDataService.getInstance();
-        new HookManager(this);
         databaseService = new DatabaseService(database);
+        cacheDataService = CacheDataService.getInstance();
+        hookManager = new HookManager(this);
         paymentService = new PaymentService();
         milestoneService = new MilestoneService();
         registerListener();
@@ -107,13 +105,45 @@ public final class SPPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         // Plugin shutdown logic
-        PacketEvents.getAPI().terminate();
-        this.getCacheDataService().clearAllCache();
-
+        if (hookManager != null) {
+            hookManager.unregister();
+        }
+        if (milestoneService != null) {
+            milestoneService.clearAllBossBars();
+        }
+        if (paymentService != null) {
+            if (!paymentService.getPollingPayments().isEmpty()) {
+                getLogger().warning("[SimpPay-Audit] Shutting down with " + paymentService.getPollingPayments().size()
+                        + " active pending payment(s) still being polled:");
+                paymentService.getPollingPayments().forEach((id, payment) -> getLogger().warning(
+                        "[SimpPay-Audit] Pending at shutdown: paymentID=" + id
+                                + ", player=" + payment.getPlayerUUID()
+                                + ", type=" + payment.getPaymentType()
+                                + ", amount=" + (payment.getDetail() != null ? payment.getDetail().getAmount() : 0)
+                                + ", refID=" + (payment.getDetail() != null ? payment.getDetail().getRefID() : "null")
+                ));
+            }
+            paymentService.getPollingTasks().values().forEach(task -> {
+                if (task != null) {
+                    task.cancel();
+                }
+            });
+            paymentService.getPollingTasks().clear();
+            paymentService.getPollingPayments().clear();
+        }
+        CacheDataService.shutdown();
+        if (foliaLib != null) {
+            foliaLib.getScheduler().cancelAllTasks();
+        }
+        if (PacketEvents.getAPI() != null) {
+            PacketEvents.getAPI().terminate();
+        }
         if (database != null) {
             database.close();
         }
-        commandHandler.onDisable();
+        if (commandHandler != null) {
+            commandHandler.onDisable();
+        }
         OrderIDService.saveCurrent();
         instance = null;
     }

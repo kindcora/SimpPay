@@ -23,23 +23,25 @@ public class ViewHistoryCommand {
     }
 
     public static void execute(Player player, CommandArguments args) {
+        SPPlugin plugin = SPPlugin.getInstance();
         String playerName = (String) args.getOptional("player").orElse(null);
         if (playerName == null) {
             // view entire server history
-            SPPlugin.getInstance().getViewFrame().open(ServerPaymentHistoryView.class, player);
+            plugin.getViewFrame().open(ServerPaymentHistoryView.class, player);
             return;
         }
-//        if (FloodgateApi.getInstance().isFloodgateId(player.getUniqueId())) {
-//            Player targetPlayer = Bukkit.getPlayer(playerName);
-//            FloodgateApi.getInstance().sendForm(player.getUniqueId(), ViewHistoryForm.getHistoryForm(targetPlayer));
-//            return;
-//        }
-        SPPlayer targetPlayer = SPPlugin.getInstance().getDatabaseService().getPlayerService().findByName(playerName);
-        if (targetPlayer == null) {
-            MessageConfig messageConfig = SPPlugin.getInstance().getConfigManager().getConfig(MessageConfig.class);
-            MessageUtil.sendMessage(player, messageConfig.playerNotFound.replace("{name}", playerName));
-            return;
-        }
-        SPPlugin.getInstance().getViewFrame().open(PaymentHistoryView.class, player, playerName);
+        plugin.getFoliaLib().getScheduler().runAsync(task -> {
+            SPPlayer targetPlayer = plugin.getDatabaseService().getPlayerService().findByName(playerName);
+            if (targetPlayer == null) {
+                MessageConfig messageConfig = plugin.getConfigManager().getConfig(MessageConfig.class);
+                MessageUtil.sendMessage(player, messageConfig.playerNotFound.replace("{name}", playerName));
+                return;
+            }
+            plugin.getFoliaLib().getScheduler().runAtEntity(player, entityTask -> {
+                if (player.isOnline()) {
+                    plugin.getViewFrame().open(PaymentHistoryView.class, player, playerName);
+                }
+            });
+        });
     }
 }

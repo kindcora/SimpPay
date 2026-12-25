@@ -7,6 +7,7 @@ import org.simpmc.simppay.commands.sub.banking.CancelCommand;
 import org.simpmc.simppay.config.ConfigManager;
 import org.simpmc.simppay.config.types.BankingConfig;
 import org.simpmc.simppay.config.types.MessageConfig;
+import org.simpmc.simppay.config.types.data.SoundConfig;
 import org.simpmc.simppay.data.PaymentStatus;
 import org.simpmc.simppay.model.Payment;
 import org.simpmc.simppay.model.detail.BankingDetail;
@@ -34,47 +35,89 @@ public class BankingCommand {
                     MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
                     BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
                     SPPlugin plugin = SPPlugin.getInstance();
-                    // check min amount
-                    if ((long) args.get("amount") < bankingConfig.minBanking) {
+                    Long amountObj = (Long) args.get("amount");
+                    if (amountObj == null) {
                         MessageUtil.sendMessage(player, messageConfig.invalidAmount.replace("{amount}", String.valueOf(bankingConfig.minBanking)));
-                        SoundUtil.sendSound(player, messageConfig.soundEffect.get(PaymentStatus.FAILED).toSound());
+                        playSound(player, messageConfig, PaymentStatus.FAILED);
                         return;
                     }
-                    // amount must be diviable by 1000
-                    if ((Long) args.get("amount") % 1000 != 0) {
+                    long amount = amountObj;
+                    // check valid amount range (Napas247 single-transfer ceiling 500M VND, safe from int overflow)
+                    long minBanking = Math.max(1000L, bankingConfig.minBanking);
+                    if (amount < minBanking || amount > 500_000_000L) {
+                        MessageUtil.sendMessage(player, messageConfig.invalidAmount.replace("{amount}", String.valueOf(minBanking)));
+                        playSound(player, messageConfig, PaymentStatus.FAILED);
+                        return;
+                    }
+                    // amount must be divisible by 1000
+                    if (amount % 1000 != 0) {
                         MessageUtil.sendMessage(player, messageConfig.mustDivisibleBy1000);
-                        SoundUtil.sendSound(player, messageConfig.soundEffect.get(PaymentStatus.FAILED).toSound());
+                        playSound(player, messageConfig, PaymentStatus.FAILED);
                         return;
                     }
-                    if (plugin.getPaymentService().getPlayerBankingSessionPayment().containsKey(player.getUniqueId())) {
+                    UUID playerUUID = player.getUniqueId();
+                    UUID paymentUUID = UUID.randomUUID(); // payment uuid is randomized
+                    UUID existingSession = plugin.getPaymentService().getPlayerBankingSessionPayment().putIfAbsent(playerUUID, paymentUUID);
+                    if (existingSession != null) {
                         // resend qr map if player is in banking session
                         MessageUtil.sendMessage(player, messageConfig.existBankingSession);
-                        byte[] qrMap = plugin.getPaymentService().getPlayerBankQRCode().get(player.getUniqueId());
-                        MapQR.sendPacketQRMap(qrMap, player);
+                        byte[] qrMap = plugin.getPaymentService().getPlayerBankQRCode().get(playerUUID);
+                        if (qrMap != null) {
+                            MapQR.sendPacketQRMap(qrMap, player);
+                        }
                         return;
                     }
-                    UUID uuid = UUID.randomUUID(); // payment uuid is randomized
 
                     PaymentDetail detail = BankingDetail.builder()
-                            .amount((Long) args.get("amount"))
+                            .amount(amount)
                             .build();
 
-                    Payment payment = new Payment(uuid, player.getUniqueId(), detail);
+                    Payment payment = new Payment(paymentUUID, playerUUID, detail);
 
-                    PaymentStatus status = SPPlugin.getInstance().getPaymentService().sendBank(payment);
-                    if (status == PaymentStatus.EXIST) {
-                        MessageUtil.sendMessage(player, messageConfig.unknownErrror);
-                        SoundUtil.sendSound(player, messageConfig.soundEffect.get(PaymentStatus.PENDING).toSound());
-                        return;
-                    }
-                    if (status == PaymentStatus.FAILED) {
-                        MessageUtil.sendMessage(player, messageConfig.failedCard);
-                        SoundUtil.sendSound(player, messageConfig.soundEffect.get(PaymentStatus.FAILED).toSound());
-                        return;
-                    }
-                    plugin.getPaymentService().getPlayerBankingSessionPayment().put(player.getUniqueId(), uuid);
+                    plugin.getFoliaLib().getScheduler().runAsync(task -> {
+                        PaymentStatus status = plugin.getPaymentService().sendBank(payment);
+                        if (status == PaymentStatus.CANCELLED) {
+                            plugin.getPaymentService().getPlayerBankingSessionPayment().remove(playerUUID, paymentUUID);
+                            plugin.getPaymentService().getPlayerBankQRCode().remove(playerUUID);
+                            MessageUtil.sendMessage(playerUUID, messageConfig.cancelBanking);
+                            return;
+                        }
+                        if (status == PaymentStatus.EXIST) {
+                            plugin.getPaymentService().consumePendingCancel(paymentUUID);
+                            plugin.getPaymentService().getPlayerBankingSessionPayment().remove(playerUUID, paymentUUID);
+                            MessageUtil.sendMessage(playerUUID, messageConfig.unknownErrror);
+                            playSound(playerUUID, messageConfig, PaymentStatus.FAILED);
+                            return;
+                        }
+                        if (status != PaymentStatus.PENDING) {
+                            plugin.getPaymentService().consumePendingCancel(paymentUUID);
+                            plugin.getPaymentService().getPlayerBankingSessionPayment().remove(playerUUID, paymentUUID);
+                            MessageUtil.sendMessage(playerUUID, messageConfig.unknownErrror);
+                            playSound(playerUUID, messageConfig, PaymentStatus.FAILED);
+                        }
+                    });
 
                 })
                 .register();
+    }
+
+    private static void playSound(org.bukkit.entity.Player player, MessageConfig config, PaymentStatus status) {
+        if (config == null || config.soundEffect == null) {
+            return;
+        }
+        SoundConfig sound = config.soundEffect.get(status);
+        if (sound != null) {
+            SoundUtil.sendSound(player, sound.toSound());
+        }
+    }
+
+    private static void playSound(UUID playerUUID, MessageConfig config, PaymentStatus status) {
+        if (config == null || config.soundEffect == null) {
+            return;
+        }
+        SoundConfig sound = config.soundEffect.get(status);
+        if (sound != null) {
+            SoundUtil.sendSound(playerUUID, sound.toSound());
+        }
     }
 }

@@ -1,5 +1,6 @@
 package org.simpmc.simppay.listener.internal.payment;
 
+import com.tcoded.folialib.wrapper.task.WrappedTask;
 import io.papermc.paper.util.Tick;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Event;
@@ -7,9 +8,11 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.simpmc.simppay.SPPlugin;
 import org.simpmc.simppay.config.ConfigManager;
+import org.simpmc.simppay.config.types.BankingConfig;
 import org.simpmc.simppay.config.types.MainConfig;
 import org.simpmc.simppay.data.PaymentStatus;
 import org.simpmc.simppay.data.PaymentType;
+import org.simpmc.simppay.data.card.CardPrice;
 import org.simpmc.simppay.event.PaymentFailedEvent;
 import org.simpmc.simppay.event.PaymentQueueSuccessEvent;
 import org.simpmc.simppay.event.PaymentSuccessEvent;
@@ -19,8 +22,13 @@ import org.simpmc.simppay.model.detail.CardDetail;
 import org.simpmc.simppay.util.MessageUtil;
 
 import java.time.Duration;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class PaymentHandlingListener implements Listener {
+    private static final long CARD_MAX_POLL_SECONDS = 45L * 60L; // 45 minutes safety cap for stuck telco cards
+    private static final long BANK_EXPIRE_GRACE_SECONDS = 10L * 60L; // 10 minutes grace past PayOS expiredAt
+
     public PaymentHandlingListener(SPPlugin plugin) {
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
     }
@@ -33,7 +41,7 @@ public class PaymentHandlingListener implements Listener {
             addTaskChecking(event);
         }
         if (event.getPaymentType() == PaymentType.BANKING) {
-            if (plugin.getPaymentService().getHandlerRegistry().getCardHandler() instanceof RedisHandler) {
+            if (plugin.getPaymentService().getHandlerRegistry().getBankHandler() instanceof RedisHandler) {
                 return; // Skip timer task for redis as it is event based later on
                 // Whatever logic is handling should call PaymentSuccessEvent or PaymentFailedEvent on their own
                 // TODO: added later on in the future
@@ -45,83 +53,144 @@ public class PaymentHandlingListener implements Listener {
 
     private void addTaskChecking(PaymentQueueSuccessEvent event) {
         SPPlugin plugin = SPPlugin.getInstance();
-        long interval = (ConfigManager.getInstance().getConfig(MainConfig.class)).intervalApiCall;
+        UUID paymentID = event.getPaymentID();
+        long interval = Math.max(1L, ConfigManager.getInstance().getConfig(MainConfig.class).intervalApiCall);
+
+        long maxPollSeconds;
+        if (event.getPaymentType() == PaymentType.BANKING) {
+            BankingConfig bankConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
+            int timeout = bankConfig != null && bankConfig.bankingTimeout > 0 ? bankConfig.bankingTimeout : 300;
+            maxPollSeconds = timeout + BANK_EXPIRE_GRACE_SECONDS;
+        } else {
+            maxPollSeconds = CARD_MAX_POLL_SECONDS;
+        }
+        final long deadlineMillis = System.currentTimeMillis() + (maxPollSeconds * 1000L);
+        final AtomicBoolean pollInFlight = new AtomicBoolean(false);
+
+        if (plugin.getPaymentService().getPollingPayments().putIfAbsent(paymentID, event.getPayment()) != null) {
+            // Already polling this paymentID
+            return;
+        }
+
         plugin.getFoliaLib().getScheduler().runTimerAsync(task -> {
-
-            // check card status
-            PaymentStatus status = null;
-            PaymentResult result = null;
-            if (event.getPaymentType() == PaymentType.CARD) {
-                result = plugin.getPaymentService().getHandlerRegistry().getCardHandler().getTransactionResult(event.getPaymentDetail());
-                status = plugin.getPaymentService().getHandlerRegistry().getCardHandler().getTransactionResult(event.getPaymentDetail()).getStatus();
+            if (!plugin.getPaymentService().getPollingPayments().containsKey(paymentID)) {
+                plugin.getPaymentService().getPollingTasks().remove(paymentID);
+                task.cancel();
+                return;
             }
-            if (event.getPaymentType() == PaymentType.BANKING) {
-                // check banking status
-                result = plugin.getPaymentService().getHandlerRegistry().getBankHandler().getTransactionResult(event.getPaymentDetail());
-                status = plugin.getPaymentService().getHandlerRegistry().getBankHandler().getTransactionResult(event.getPaymentDetail()).getStatus();
+            plugin.getPaymentService().getPollingTasks().putIfAbsent(paymentID, task);
+
+            // Prevent overlapping polls if an HTTP request takes longer than intervalApiCall
+            if (!pollInFlight.compareAndSet(false, true)) {
+                return;
             }
 
-            switch (status) {
-                case SUCCESS -> {
-                    // handle success
-                    // TODO: get actual amount then set into trueamount for card, the true amount should be given in the returned json
-                    callEventSync(new PaymentSuccessEvent(event.getPayment()));
-                    plugin.getPaymentService().getPollingPayments().remove(event.getPayment().getPaymentID());
-                    task.cancel();
-                }
-                case FAILED -> {
-                    // handle failed
-                    callEventSync(new PaymentFailedEvent(event.getPayment()));
-                    plugin.getPaymentService().getPollingPayments().remove(event.getPayment().getPaymentID());
-                    task.cancel();
-                }
-                case PENDING -> {
-                    // do nothing, wait for next check
-                }
-                case WRONG_PRICE -> {
-                    // handle invalid
-                    CardDetail detail = (CardDetail) event.getPaymentDetail().setAmount(result.getAmount());
-                    callEventSync(new PaymentSuccessEvent(event.getPayment().setDetail(detail), true));
-                    plugin.getPaymentService().getPollingPayments().remove(event.getPayment().getPaymentID());
-                    task.cancel();
-                }
-                case null -> {
-                    callEventSync(new PaymentFailedEvent(event.getPayment()));
-                    plugin.getPaymentService().getPollingPayments().remove(event.getPayment().getPaymentID());
-                    MessageUtil.debug("[Payment-Poller] Payment status is null");
-                    task.cancel();
+            try {
+                if (System.currentTimeMillis() > deadlineMillis) {
+                    if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
+                        plugin.getLogger().severe("[SimpPay-Audit] Polling deadline exceeded for payment " + paymentID
+                                + " (type=" + event.getPaymentType()
+                                + ", player=" + event.getPlayerUUID()
+                                + ", refID=" + event.getPaymentDetail().getRefID()
+                                + ", amount=" + event.getAmount()
+                                + "). Stopping poller; verify on gateway dashboard if customer reports payment.");
+                        callEventSync(new PaymentFailedEvent(event.getPayment()));
+                    }
+                    finishPolling(plugin, paymentID, task);
+                    return;
                 }
 
-                // Bank Zone
-                case INVALID -> {
-                    callEventSync(new PaymentFailedEvent(event.getPayment()));
-                    plugin.getPaymentService().getPollingPayments().remove(event.getPayment().getPaymentID());
-                    task.cancel();
+                // Check transaction status (single API call per poll)
+                PaymentResult result = null;
+                if (event.getPaymentType() == PaymentType.CARD) {
+                    result = plugin.getPaymentService().getHandlerRegistry().getCardHandler().getTransactionResult(event.getPaymentDetail());
+                } else if (event.getPaymentType() == PaymentType.BANKING) {
+                    result = plugin.getPaymentService().getHandlerRegistry().getBankHandler().getTransactionResult(event.getPaymentDetail());
                 }
-                case EXIST -> {
-                    callEventSync(new PaymentFailedEvent(event.getPayment()));
-                    MessageUtil.debug("[Payment-Poller] Payment alrady exist on payment api");
-                    plugin.getPaymentService().getPollingPayments().remove(event.getPayment().getPaymentID());
-                    task.cancel();
+                PaymentStatus status = result != null ? result.getStatus() : null;
+
+                switch (status) {
+                    case SUCCESS -> {
+                        if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
+                            callEventSync(new PaymentSuccessEvent(event.getPayment()));
+                        }
+                        finishPolling(plugin, paymentID, task);
+                    }
+                    case FAILED -> {
+                        if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
+                            callEventSync(new PaymentFailedEvent(event.getPayment()));
+                        }
+                        finishPolling(plugin, paymentID, task);
+                    }
+                    case PENDING -> {
+                        // do nothing, wait for next check
+                    }
+                    case WRONG_PRICE -> {
+                        if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
+                            CardPrice actualPrice = CardPrice.fromValue(result.getAmount());
+                            if (actualPrice != null && event.getPaymentDetail() instanceof CardDetail cardDetail) {
+                                cardDetail.setPrice(actualPrice);
+                                callEventSync(new PaymentSuccessEvent(event.getPayment().setDetail(cardDetail), true));
+                            } else {
+                                plugin.getLogger().severe("[SimpPay-Audit] WRONG_PRICE card returned unrecognized amount="
+                                        + result.getAmount() + " for payment=" + paymentID
+                                        + ", player=" + event.getPlayerUUID()
+                                        + ", refID=" + event.getPaymentDetail().getRefID());
+                                callEventSync(new PaymentFailedEvent(event.getPayment()));
+                            }
+                        }
+                        finishPolling(plugin, paymentID, task);
+                    }
+                    case null -> {
+                        if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
+                            callEventSync(new PaymentFailedEvent(event.getPayment()));
+                        }
+                        MessageUtil.debug("[Payment-Poller] Payment status is null");
+                        finishPolling(plugin, paymentID, task);
+                    }
+
+                    // Bank Zone
+                    case INVALID -> {
+                        if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
+                            callEventSync(new PaymentFailedEvent(event.getPayment()));
+                        }
+                        finishPolling(plugin, paymentID, task);
+                    }
+                    case EXIST -> {
+                        if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
+                            callEventSync(new PaymentFailedEvent(event.getPayment()));
+                        }
+                        MessageUtil.debug("[Payment-Poller] Payment already exists on payment api");
+                        finishPolling(plugin, paymentID, task);
+                    }
+                    case EXPIRED -> {
+                        if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
+                            callEventSync(new PaymentFailedEvent(event.getPayment()));
+                        }
+                        MessageUtil.debug("[Payment-Poller] Payment expired on payment api");
+                        finishPolling(plugin, paymentID, task);
+                    }
+                    case CANCELLED -> {
+                        if (plugin.getPaymentService().tryClaimTerminalState(paymentID)) {
+                            callEventSync(new PaymentFailedEvent(event.getPayment()));
+                        }
+                        MessageUtil.debug("[Payment-Poller] Payment cancelled on payment api");
+                        finishPolling(plugin, paymentID, task);
+                    }
                 }
-                case EXPIRED -> {
-                    callEventSync(new PaymentFailedEvent(event.getPayment()));
-                    MessageUtil.debug("[Payment-Poller] Payment expired on payment api");
-                    plugin.getPaymentService().getPollingPayments().remove(event.getPayment().getPaymentID());
-                    task.cancel();
-                }
-                case CANCELLED -> {
-                    callEventSync(new PaymentFailedEvent(event.getPayment()));
-                    MessageUtil.debug("[Payment-Poller] Payment cancelled on payment api");
-                    plugin.getPaymentService().getPollingPayments().remove(event.getPayment().getPaymentID());
-                    task.cancel();
-                }
+            } catch (Exception e) {
+                plugin.getLogger().warning("[Payment-Poller] Unexpected error while polling payment " + paymentID + ": " + e.getMessage());
+                e.printStackTrace();
+            } finally {
+                pollInFlight.set(false);
             }
         }, 1L, Tick.tick().fromDuration(Duration.ofSeconds(interval)));
+    }
 
-        plugin.getPaymentService().getPollingPayments().putIfAbsent(event.getPaymentID(), event.getPayment());
-
-
+    private void finishPolling(SPPlugin plugin, UUID paymentID, WrappedTask task) {
+        plugin.getPaymentService().getPollingPayments().remove(paymentID);
+        plugin.getPaymentService().getPollingTasks().remove(paymentID);
+        task.cancel();
     }
 
     private void callEventSync(Event event) {

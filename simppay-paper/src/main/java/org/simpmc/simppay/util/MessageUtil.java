@@ -5,7 +5,6 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.Tag;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
-import net.kyori.adventure.text.minimessage.tag.standard.StandardTags;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
@@ -19,18 +18,30 @@ import java.util.UUID;
 
 public class MessageUtil {
     public static void sendMessage(Player player, String message) {
+        if (player == null || message == null) {
+            return;
+        }
         taskMessage(message, player);
     }
 
     public static void sendMessage(CommandSender sender, String message) {
+        if (sender == null || message == null) {
+            return;
+        }
         if (sender instanceof Player) {
             taskMessage(message, (Player) sender);
         } else {
-            SPPlugin.getInstance().getLogger().info(message);
+            SPPlugin plugin = SPPlugin.getInstance();
+            if (plugin != null) {
+                plugin.getLogger().info(message);
+            }
         }
     }
 
     public static void sendMessage(UUID playerUuid, String message) {
+        if (playerUuid == null || message == null) {
+            return;
+        }
         Player player = Bukkit.getPlayer(playerUuid);
         if (player == null) {
             return;
@@ -39,46 +50,45 @@ public class MessageUtil {
     }
 
     public static Component getComponentParsed(String message, Player player) {
-        MiniMessage mm = MiniMessage.builder()
-                .tags(TagResolver.builder()
-                        .resolver(StandardTags.defaults())
-                        .resolver(papiTag(player))
-                        .build()
-                )
-                .build();
-
-        Component s = mm.deserialize(message);
-        return s;
+        if (message == null) {
+            return Component.empty();
+        }
+        return MiniMessage.miniMessage().deserialize(message, papiTag(player));
     }
 
     private static void taskMessage(String message, Player player) {
-        SPPlugin.getInstance().getFoliaLib().getScheduler().runAtEntity(player, task -> {
-            MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
-            MiniMessage mm = MiniMessage.builder()
-                    .tags(TagResolver.builder()
-                            .resolver(StandardTags.defaults())
-                            .resolver(papiTag(player))
-                            .build()
-                    )
-                    .build();
-
-            Component s = mm.deserialize(message);
-            Component prefix = mm.deserialize(messageConfig.prefix);
-            player.sendMessage(prefix.append(s));
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (plugin == null) {
+            return;
+        }
+        plugin.getFoliaLib().getScheduler().runAtEntity(player, task -> {
+            ConfigManager cm = ConfigManager.getInstance();
+            MessageConfig messageConfig = cm != null ? cm.getConfig(MessageConfig.class) : null;
+            TagResolver resolver = papiTag(player);
+            Component s = MiniMessage.miniMessage().deserialize(message, resolver);
+            if (messageConfig != null && messageConfig.prefix != null) {
+                Component prefix = MiniMessage.miniMessage().deserialize(messageConfig.prefix, resolver);
+                player.sendMessage(prefix.append(s));
+            } else {
+                player.sendMessage(s);
+            }
         });
     }
 
     public static void debug(String message) {
-
-        MainConfig mainConfig = ConfigManager.getInstance().getConfig(MainConfig.class);
-        if (mainConfig.debug) {
-            SPPlugin.getInstance().getLogger().info(message);
+        ConfigManager cm = ConfigManager.getInstance();
+        MainConfig mainConfig = cm != null ? cm.getConfig(MainConfig.class) : null;
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (mainConfig != null && mainConfig.debug && plugin != null) {
+            plugin.getLogger().info(message);
         }
     }
 
     public static void info(String message) {
-        SPPlugin.getInstance().getLogger().info(message);
-
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (plugin != null) {
+            plugin.getLogger().info(message);
+        }
     }
 
     /**

@@ -11,9 +11,9 @@ import lombok.NoArgsConstructor;
 public class PlayerData {
     @DatabaseField(generatedId = true)
     public int id;
-    @DatabaseField(columnName = "player_uuid", foreign = true, foreignAutoRefresh = true, canBeNull = false, unique = true)
+    @DatabaseField(columnName = "player_uuid", foreign = true, foreignAutoRefresh = true, canBeNull = false, uniqueCombo = true)
     public SPPlayer player;
-    @DatabaseField(columnName = "key", canBeNull = false)
+    @DatabaseField(columnName = "key", canBeNull = false, uniqueCombo = true)
     public String key;
     @DatabaseField(columnName = "value", canBeNull = false)
     public String value;

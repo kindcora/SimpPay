@@ -1,6 +1,9 @@
 package org.simpmc.simppay.service.database;
 
 import com.j256.ormlite.dao.Dao;
+import com.j256.ormlite.dao.GenericRawResults;
+import com.j256.ormlite.stmt.DeleteBuilder;
+import com.j256.ormlite.stmt.QueryBuilder;
 import org.simpmc.simppay.data.PaymentType;
 import org.simpmc.simppay.database.Database;
 import org.simpmc.simppay.database.dto.PaymentRecord;
@@ -11,7 +14,8 @@ import org.simpmc.simppay.model.Payment;
 import org.simpmc.simppay.util.CalendarUtil;
 import org.simpmc.simppay.util.MessageUtil;
 
-import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,18 +28,31 @@ public class PaymentLogService {
         this.cardDao = database.getCardDao();
     }
 
-    // TODO: Please, someone make a PR to optimize this code, i know it is trash, better when using proper SQL Query with JOIN and SUM :D
     public boolean todaysPaymentExists(UUID playerId) {
+        if (playerId == null) {
+            return false;
+        }
         try {
-            List<BankingPayment> bankingPayments = bankDao.queryBuilder()
+            long epoch = System.currentTimeMillis();
+            long startOfDay = CalendarUtil.getFirstHourOfDay(epoch);
+            long endOfDay = CalendarUtil.getLastHourOfDay(epoch);
+
+            long bankCount = bankDao.queryBuilder()
                     .where()
                     .eq("player_uuid", playerId)
-                    .query();
-            List<CardPayment> cardPayments = cardDao.queryBuilder()
+                    .and()
+                    .between("timestamp", startOfDay, endOfDay)
+                    .countOf();
+            if (bankCount > 0) {
+                return true;
+            }
+            long cardCount = cardDao.queryBuilder()
                     .where()
                     .eq("player_uuid", playerId)
-                    .query();
-            return !bankingPayments.isEmpty() || !cardPayments.isEmpty();
+                    .and()
+                    .between("timestamp", startOfDay, endOfDay)
+                    .countOf();
+            return cardCount > 0;
         } catch (Exception e) {
             e.printStackTrace();
             return false;
@@ -43,8 +60,12 @@ public class PaymentLogService {
     }
 
     public List<PaymentRecord> getPaymentsByPlayer(SPPlayer playerId) {
+        if (playerId == null) {
+            return List.of();
+        }
         try {
-            List<PaymentRecord> payments = new java.util.ArrayList<>(bankDao.queryBuilder()
+            List<PaymentRecord> payments = new ArrayList<>(bankDao.queryBuilder()
+                    .orderBy("timestamp", false)
                     .where()
                     .eq("player_uuid", playerId)
                     .query()
@@ -53,6 +74,7 @@ public class PaymentLogService {
                     .toList());
 
             payments.addAll(cardDao.queryBuilder()
+                    .orderBy("timestamp", false)
                     .where()
                     .eq("player_uuid", playerId)
                     .query()
@@ -60,6 +82,7 @@ public class PaymentLogService {
                     .map(PaymentRecord::fromCard)
                     .toList());
 
+            payments.sort(Comparator.comparing(PaymentRecord::getTimestamp).reversed());
             return payments;
         } catch (Exception e) {
             e.printStackTrace();
@@ -69,18 +92,21 @@ public class PaymentLogService {
 
     public List<PaymentRecord> getEntireServerPayments() {
         try {
-            List<PaymentRecord> payments = new java.util.ArrayList<>(bankDao
-                    .queryForAll()
+            List<PaymentRecord> payments = new ArrayList<>(bankDao.queryBuilder()
+                    .orderBy("timestamp", false)
+                    .query()
                     .stream()
                     .map(PaymentRecord::fromBank)
                     .toList());
 
-            payments.addAll(cardDao
-                    .queryForAll()
+            payments.addAll(cardDao.queryBuilder()
+                    .orderBy("timestamp", false)
+                    .query()
                     .stream()
                     .map(PaymentRecord::fromCard)
                     .toList());
 
+            payments.sort(Comparator.comparing(PaymentRecord::getTimestamp).reversed());
             return payments;
         } catch (Exception e) {
             e.printStackTrace();
@@ -89,45 +115,38 @@ public class PaymentLogService {
     }
 
     public void resetPlayerPaymentLog(SPPlayer playerId) {
+        if (playerId == null) {
+            return;
+        }
         try {
-            List<BankingPayment> bankingPayments = bankDao.queryBuilder()
-                    .where()
-                    .eq("player_uuid", playerId)
-                    .query();
-            List<CardPayment> cardPayments = cardDao.queryBuilder()
-                    .where()
-                    .eq("player_uuid", playerId)
-                    .query();
+            DeleteBuilder<BankingPayment, UUID> bankDelete = bankDao.deleteBuilder();
+            bankDelete.where().eq("player_uuid", playerId);
+            int removedBanks = bankDelete.delete();
 
-            for (BankingPayment payment : bankingPayments) {
-                bankDao.delete(payment);
-                MessageUtil.debug(String.format("Removed %s payment: %s", playerId.getName(), payment.toString()));
-            }
-            for (CardPayment payment : cardPayments) {
-                cardDao.delete(payment);
-            }
+            DeleteBuilder<CardPayment, UUID> cardDelete = cardDao.deleteBuilder();
+            cardDelete.where().eq("player_uuid", playerId);
+            int removedCards = cardDelete.delete();
+
+            MessageUtil.debug(String.format("Removed %d bank and %d card payments for %s", removedBanks, removedCards, playerId.getName()));
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
     public Double getPlayerTotalAmount(SPPlayer playerId) {
+        if (playerId == null) {
+            return 0.0;
+        }
         try {
-            List<BankingPayment> bankingPayments = bankDao.queryBuilder()
-                    .where()
-                    .eq("player_uuid", playerId)
-                    .query();
-            List<CardPayment> cardPayments = cardDao.queryBuilder()
-                    .where()
-                    .eq("player_uuid", playerId)
-                    .query();
-            double bankingTotal = bankingPayments.stream()
-                    .mapToDouble(BankingPayment::getAmount)
-                    .sum();
-            double cardTotal = cardPayments.stream()
-                    .mapToDouble(CardPayment::getAmount)
-                    .sum();
-            return bankingTotal + cardTotal;
+            QueryBuilder<BankingPayment, UUID> bankQb = bankDao.queryBuilder();
+            bankQb.selectRaw("COALESCE(SUM(amount), 0)");
+            bankQb.where().eq("player_uuid", playerId);
+
+            QueryBuilder<CardPayment, UUID> cardQb = cardDao.queryBuilder();
+            cardQb.selectRaw("COALESCE(SUM(amount), 0)");
+            cardQb.where().eq("player_uuid", playerId);
+
+            return querySum(bankQb) + querySum(cardQb);
         } catch (Exception e) {
             e.printStackTrace();
             return 0.0;
@@ -135,29 +154,14 @@ public class PaymentLogService {
     }
 
     public long getEntireServerAmount() {
-        try {
-            List<BankingPayment> bankingPayments = bankDao.queryForAll();
-            List<CardPayment> cardPayments = cardDao.queryForAll();
-            double bankingTotal = bankingPayments.stream()
-                    .mapToDouble(BankingPayment::getAmount)
-                    .sum();
-            double cardTotal = cardPayments.stream()
-                    .mapToDouble(CardPayment::getAmount)
-                    .sum();
-            return (long) (bankingTotal + cardTotal);
-        } catch (Exception e) {
-            e.printStackTrace();
-            return 0L;
-        }
+        return getEntireServerBankAmount() + getEntireServerCardAmount();
     }
 
     public long getEntireServerBankAmount() {
         try {
-            List<BankingPayment> bankingPayments = bankDao.queryForAll();
-            double bankingTotal = bankingPayments.stream()
-                    .mapToDouble(BankingPayment::getAmount)
-                    .sum();
-            return (long) (bankingTotal);
+            QueryBuilder<BankingPayment, UUID> bankQb = bankDao.queryBuilder();
+            bankQb.selectRaw("COALESCE(SUM(amount), 0)");
+            return (long) querySum(bankQb);
         } catch (Exception e) {
             e.printStackTrace();
             return 0L;
@@ -166,11 +170,9 @@ public class PaymentLogService {
 
     public long getEntireServerCardAmount() {
         try {
-            List<CardPayment> cardPayments = cardDao.queryForAll();
-            double cardTotal = cardPayments.stream()
-                    .mapToDouble(CardPayment::getAmount)
-                    .sum();
-            return (long) (cardTotal);
+            QueryBuilder<CardPayment, UUID> cardQb = cardDao.queryBuilder();
+            cardQb.selectRaw("COALESCE(SUM(amount), 0)");
+            return (long) querySum(cardQb);
         } catch (Exception e) {
             e.printStackTrace();
             return 0L;
@@ -180,20 +182,7 @@ public class PaymentLogService {
     public long getEntireServerDailyAmount() {
         try {
             long epoch = System.currentTimeMillis();
-            long startOfDay = CalendarUtil.getFirstHourOfDay(epoch);
-            long endOfDay = CalendarUtil.getLastHourOfDay(epoch);
-
-            List<BankingPayment> bankingPayments = bankDao.queryBuilder()
-                    .where().between("timestamp", startOfDay, endOfDay).query();
-            List<CardPayment> cardPayments = cardDao.queryBuilder().where().between("timestamp", startOfDay, endOfDay).query();
-
-            double bankingTotal = bankingPayments.stream()
-                    .mapToDouble(BankingPayment::getAmount)
-                    .sum();
-            double cardTotal = cardPayments.stream()
-                    .mapToDouble(CardPayment::getAmount)
-                    .sum();
-            return (long) (bankingTotal + cardTotal);
+            return queryForServerAmount(CalendarUtil.getFirstHourOfDay(epoch), CalendarUtil.getLastHourOfDay(epoch));
         } catch (Exception e) {
             e.printStackTrace();
             return 0L;
@@ -203,20 +192,7 @@ public class PaymentLogService {
     public long getEntireServerWeeklyAmount() {
         try {
             long epoch = System.currentTimeMillis();
-            long startOfWeek = CalendarUtil.getFirstDayOfWeek(epoch);
-            long endOfWeek = CalendarUtil.getLastDayOfWeek(epoch);
-
-            List<BankingPayment> bankingPayments = bankDao.queryBuilder()
-                    .where().between("timestamp", startOfWeek, endOfWeek).query();
-            List<CardPayment> cardPayments = cardDao.queryBuilder().where().between("timestamp", startOfWeek, endOfWeek).query();
-
-            double bankingTotal = bankingPayments.stream()
-                    .mapToDouble(BankingPayment::getAmount)
-                    .sum();
-            double cardTotal = cardPayments.stream()
-                    .mapToDouble(CardPayment::getAmount)
-                    .sum();
-            return (long) (bankingTotal + cardTotal);
+            return queryForServerAmount(CalendarUtil.getFirstDayOfWeek(epoch), CalendarUtil.getLastDayOfWeek(epoch));
         } catch (Exception e) {
             e.printStackTrace();
             return 0L;
@@ -226,20 +202,7 @@ public class PaymentLogService {
     public long getEntireServerMonthlyAmount() {
         try {
             long epoch = System.currentTimeMillis();
-            long startOfMonth = CalendarUtil.getFirstDayOfMonth(epoch);
-            long endOfMonth = CalendarUtil.getLastDayOfMonth(epoch);
-
-            List<BankingPayment> bankingPayments = bankDao.queryBuilder()
-                    .where().between("timestamp", startOfMonth, endOfMonth).query();
-            List<CardPayment> cardPayments = cardDao.queryBuilder().where().between("timestamp", startOfMonth, endOfMonth).query();
-
-            double bankingTotal = bankingPayments.stream()
-                    .mapToDouble(BankingPayment::getAmount)
-                    .sum();
-            double cardTotal = cardPayments.stream()
-                    .mapToDouble(CardPayment::getAmount)
-                    .sum();
-            return (long) (bankingTotal + cardTotal);
+            return queryForServerAmount(CalendarUtil.getFirstDayOfMonth(epoch), CalendarUtil.getLastDayOfMonth(epoch));
         } catch (Exception e) {
             e.printStackTrace();
             return 0L;
@@ -249,20 +212,7 @@ public class PaymentLogService {
     public long getEntireServerYearlyAmount() {
         try {
             long epoch = System.currentTimeMillis();
-            long startOfYear = CalendarUtil.getFirstDayOfYear(epoch);
-            long endOfYear = CalendarUtil.getLastDayOfYear(epoch);
-
-            List<BankingPayment> bankingPayments = bankDao.queryBuilder()
-                    .where().between("timestamp", startOfYear, endOfYear).query();
-            List<CardPayment> cardPayments = cardDao.queryBuilder().where().between("timestamp", startOfYear, endOfYear).query();
-
-            double bankingTotal = bankingPayments.stream()
-                    .mapToDouble(BankingPayment::getAmount)
-                    .sum();
-            double cardTotal = cardPayments.stream()
-                    .mapToDouble(CardPayment::getAmount)
-                    .sum();
-            return (long) (bankingTotal + cardTotal);
+            return queryForServerAmount(CalendarUtil.getFirstDayOfYear(epoch), CalendarUtil.getLastDayOfYear(epoch));
         } catch (Exception e) {
             e.printStackTrace();
             return 0L;
@@ -270,12 +220,12 @@ public class PaymentLogService {
     }
 
     public long getPlayerDailyAmount(SPPlayer playerId) {
+        if (playerId == null) {
+            return 0L;
+        }
         try {
             long epoch = System.currentTimeMillis();
-            long startOfDay = CalendarUtil.getFirstHourOfDay(epoch);
-            long endOfDay = CalendarUtil.getLastHourOfDay(epoch);
-
-            return queryForPlayerAmount(playerId, startOfDay, endOfDay);
+            return queryForPlayerAmount(playerId, CalendarUtil.getFirstHourOfDay(epoch), CalendarUtil.getLastHourOfDay(epoch));
         } catch (Exception e) {
             e.printStackTrace();
             return 0L;
@@ -283,12 +233,12 @@ public class PaymentLogService {
     }
 
     public long getPlayerWeeklyAmount(SPPlayer playerId) {
+        if (playerId == null) {
+            return 0L;
+        }
         try {
             long epoch = System.currentTimeMillis();
-            long startOfWeek = CalendarUtil.getFirstDayOfWeek(epoch);
-            long endOfWeek = CalendarUtil.getLastDayOfWeek(epoch);
-
-            return queryForPlayerAmount(playerId, startOfWeek, endOfWeek);
+            return queryForPlayerAmount(playerId, CalendarUtil.getFirstDayOfWeek(epoch), CalendarUtil.getLastDayOfWeek(epoch));
         } catch (Exception e) {
             e.printStackTrace();
             return 0L;
@@ -296,12 +246,12 @@ public class PaymentLogService {
     }
 
     public long getPlayerMonthlyAmount(SPPlayer playerId) {
+        if (playerId == null) {
+            return 0L;
+        }
         try {
             long epoch = System.currentTimeMillis();
-            long startOfMonth = CalendarUtil.getFirstDayOfMonth(epoch);
-            long endOfMonth = CalendarUtil.getLastDayOfMonth(epoch);
-
-            return queryForPlayerAmount(playerId, startOfMonth, endOfMonth);
+            return queryForPlayerAmount(playerId, CalendarUtil.getFirstDayOfMonth(epoch), CalendarUtil.getLastDayOfMonth(epoch));
         } catch (Exception e) {
             e.printStackTrace();
             return 0L;
@@ -309,50 +259,75 @@ public class PaymentLogService {
     }
 
     public long getPlayerYearlyAmount(SPPlayer playerId) {
+        if (playerId == null) {
+            return 0L;
+        }
         try {
             long epoch = System.currentTimeMillis();
-            long startOfYear = CalendarUtil.getFirstDayOfYear(epoch);
-            long endOfYear = CalendarUtil.getLastDayOfYear(epoch);
-
-            return queryForPlayerAmount(playerId, startOfYear, endOfYear);
+            return queryForPlayerAmount(playerId, CalendarUtil.getFirstDayOfYear(epoch), CalendarUtil.getLastDayOfYear(epoch));
         } catch (Exception e) {
             e.printStackTrace();
             return 0L;
         }
     }
 
-    private long queryForPlayerAmount(SPPlayer playerId, long start, long end) throws SQLException {
-        List<BankingPayment> bankingPayments = bankDao.queryBuilder()
-                .where().between("timestamp", start, end)
-                .and()
-                .eq("player_uuid", playerId)
-                .query();
-        List<CardPayment> cardPayments = cardDao.queryBuilder()
-                .where().between("timestamp", start, end)
-                .and()
-                .eq("player_uuid", playerId)
-                .query();
+    private long queryForServerAmount(long start, long end) throws Exception {
+        QueryBuilder<BankingPayment, UUID> bankQb = bankDao.queryBuilder();
+        bankQb.selectRaw("COALESCE(SUM(amount), 0)");
+        bankQb.where().between("timestamp", start, end);
 
-        double bankingTotal = bankingPayments.stream()
-                .mapToDouble(BankingPayment::getAmount)
-                .sum();
-        double cardTotal = cardPayments.stream()
-                .mapToDouble(CardPayment::getAmount)
-                .sum();
-        return (long) (bankingTotal + cardTotal);
+        QueryBuilder<CardPayment, UUID> cardQb = cardDao.queryBuilder();
+        cardQb.selectRaw("COALESCE(SUM(amount), 0)");
+        cardQb.where().between("timestamp", start, end);
+
+        return (long) (querySum(bankQb) + querySum(cardQb));
+    }
+
+    private long queryForPlayerAmount(SPPlayer playerId, long start, long end) throws Exception {
+        QueryBuilder<BankingPayment, UUID> bankQb = bankDao.queryBuilder();
+        bankQb.selectRaw("COALESCE(SUM(amount), 0)");
+        bankQb.where().between("timestamp", start, end)
+                .and()
+                .eq("player_uuid", playerId);
+
+        QueryBuilder<CardPayment, UUID> cardQb = cardDao.queryBuilder();
+        cardQb.selectRaw("COALESCE(SUM(amount), 0)");
+        cardQb.where().between("timestamp", start, end)
+                .and()
+                .eq("player_uuid", playerId);
+
+        return (long) (querySum(bankQb) + querySum(cardQb));
+    }
+
+    private double querySum(QueryBuilder<?, ?> qb) throws Exception {
+        try (GenericRawResults<String[]> results = qb.queryRaw()) {
+            String[] row = results.getFirstResult();
+            if (row == null || row.length == 0 || row[0] == null) {
+                return 0.0;
+            }
+            return Double.parseDouble(row[0]);
+        }
     }
 
     public void removePayment(Payment payment) {
+        if (payment == null) {
+            return;
+        }
         if (payment.getPaymentType() == PaymentType.BANKING) {
             removeBankingPayment(payment.getPaymentID());
+            return;
         }
         if (payment.getPaymentType() == PaymentType.CARD) {
             removeCardPayment(payment.getPaymentID());
+            return;
         }
         throw new IllegalArgumentException("Invalid payment type: " + payment.getPaymentType());
     }
 
     public void addPayment(Payment payment) {
+        if (payment == null) {
+            return;
+        }
         if (payment.getPaymentType() == PaymentType.BANKING) {
             addBankingPayment(new BankingPayment(payment));
             return;
@@ -364,11 +339,26 @@ public class PaymentLogService {
         throw new IllegalArgumentException("Invalid payment type: " + payment.getPaymentType());
     }
 
+    public boolean paymentExists(UUID paymentID) {
+        if (paymentID == null) {
+            return false;
+        }
+        try {
+            return bankDao.idExists(paymentID) || cardDao.idExists(paymentID);
+        } catch (Exception e) {
+            logSevere("Failed to check payment existence for payment=" + paymentID + ": " + e.getMessage(), e);
+            return false;
+        }
+    }
+
     private void addBankingPayment(BankingPayment payment) {
         try {
             bankDao.createOrUpdate(payment);
         } catch (Exception e) {
-            e.printStackTrace();
+            logSevere("FAILED to persist BankingPayment payment=" + payment.getPaymentID()
+                    + ", player=" + (payment.getPlayer() != null ? payment.getPlayer().getUuid() : "null")
+                    + ", amount=" + payment.getAmount()
+                    + ", refID=" + payment.getRefID() + ": " + e.getMessage(), e);
         }
     }
 
@@ -376,27 +366,43 @@ public class PaymentLogService {
         try {
             cardDao.createOrUpdate(payment);
         } catch (Exception e) {
-            e.printStackTrace();
+            logSevere("FAILED to persist CardPayment payment=" + payment.getPaymentID()
+                    + ", player=" + (payment.getPlayer() != null ? payment.getPlayer().getUuid() : "null")
+                    + ", amount=" + payment.getAmount()
+                    + ", refID=" + payment.getRefID() + ": " + e.getMessage(), e);
         }
     }
 
     private void removeBankingPayment(UUID paymentID) {
         try {
-
             BankingPayment payment = bankDao.queryForId(paymentID);
-            bankDao.delete(payment);
+            if (payment != null) {
+                bankDao.delete(payment);
+            }
         } catch (Exception e) {
-            e.printStackTrace();
+            logSevere("Failed to remove BankingPayment payment=" + paymentID + ": " + e.getMessage(), e);
         }
     }
 
     private void removeCardPayment(UUID paymentID) {
         try {
             CardPayment payment = cardDao.queryForId(paymentID);
-            cardDao.delete(payment);
+            if (payment != null) {
+                cardDao.delete(payment);
+            }
         } catch (Exception e) {
-            e.printStackTrace();
+            logSevere("Failed to remove CardPayment payment=" + paymentID + ": " + e.getMessage(), e);
         }
+    }
+
+    private static void logSevere(String message, Exception e) {
+        org.simpmc.simppay.SPPlugin plugin = org.simpmc.simppay.SPPlugin.getInstance();
+        if (plugin != null) {
+            plugin.getLogger().severe("[SimpPay-Audit] " + message);
+        } else {
+            System.err.println("[SimpPay-Audit] " + message);
+        }
+        e.printStackTrace();
     }
 
 

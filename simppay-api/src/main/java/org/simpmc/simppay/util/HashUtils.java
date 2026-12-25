@@ -6,18 +6,19 @@ import com.google.gson.JsonObject;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Random;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class HashUtils {
     public static String randomMD5() {
         try {
             MessageDigest md = MessageDigest.getInstance("MD5");
-            byte[] messageDigest = md.digest((System.currentTimeMillis() + (long) randomInt(0, 999999) + "").getBytes("UTF-8"));
+            byte[] messageDigest = md.digest((System.currentTimeMillis() + (long) randomInt(0, 999999) + "").getBytes(StandardCharsets.UTF_8));
             BigInteger no = new BigInteger(1, messageDigest);
             StringBuilder hashtext = new StringBuilder(no.toString(16));
 
@@ -34,7 +35,7 @@ public class HashUtils {
     public static String md5Hash(String input) {
         try {
             MessageDigest md = MessageDigest.getInstance("MD5");
-            byte[] digest = md.digest(input.getBytes());
+            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
             StringBuilder hexString = new StringBuilder();
 
             for (byte b : digest) {
@@ -52,7 +53,7 @@ public class HashUtils {
     }
 
     public static int randomInt(int min, int max) {
-        return (new Random()).nextInt(max - min + 1) + min;
+        return ThreadLocalRandom.current().nextInt(min, max + 1);
     }
 
     public static int randomInt(String min, String max) {
@@ -60,12 +61,11 @@ public class HashUtils {
     }
 
     public static double randomDouble(double min, double max) {
-        Random r = new Random();
-        return min + (max - min) * r.nextDouble();
+        return min + (max - min) * ThreadLocalRandom.current().nextDouble();
     }
 
     public static double randomDouble(String min, String max) {
-        return randomDouble(rd(max), rd(min));
+        return randomDouble(rd(min), rd(max));
     }
 
     public static double randomDoubleNnega(double d) {
@@ -82,6 +82,9 @@ public class HashUtils {
     }
 
     public static boolean isValidData(JsonObject jsonObject, String expectedSignature, String checksumKey) {
+        if (jsonObject == null || expectedSignature == null || checksumKey == null) {
+            return false;
+        }
         try {
 
             // Extract keys and sort
@@ -93,7 +96,7 @@ public class HashUtils {
             for (int i = 0; i < keys.size(); i++) {
                 String key = keys.get(i);
                 JsonElement elem = jsonObject.get(key);
-                String value = elem.isJsonNull() ? "" : elem.getAsString();
+                String value = elem == null || elem.isJsonNull() ? "" : elem.getAsString();
                 sb.append(key).append('=').append(value);
                 if (i < keys.size() - 1) {
                     sb.append('&');
@@ -104,8 +107,11 @@ public class HashUtils {
             // Compute HMAC-SHA256
             String actualSignature = hmacSha256Hex(checksumKey, dataToSign);
 
-            // Compare
-            return actualSignature.equalsIgnoreCase(expectedSignature);
+            // Constant-time comparison to prevent timing attacks
+            return MessageDigest.isEqual(
+                    actualSignature.toLowerCase().getBytes(StandardCharsets.UTF_8),
+                    expectedSignature.toLowerCase().getBytes(StandardCharsets.UTF_8)
+            );
         } catch (Exception e) {
             e.printStackTrace();
             return false;
@@ -117,8 +123,8 @@ public class HashUtils {
      */
     public static String hmacSha256Hex(String key, String data) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(key.getBytes("UTF-8"), "HmacSHA256"));
-        byte[] rawHmac = mac.doFinal(data.getBytes("UTF-8"));
+        mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] rawHmac = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
 
         // Convert to hex
         StringBuilder hex = new StringBuilder(2 * rawHmac.length);

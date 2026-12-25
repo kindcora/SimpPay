@@ -5,33 +5,23 @@ import org.simpmc.simppay.database.entities.PlayerData;
 import org.simpmc.simppay.database.entities.SPPlayer;
 
 import java.sql.SQLException;
-import java.util.UUID;
 
 public class PlayerDataService {
 
-    private final Dao<PlayerData, UUID> playerDataDao;
+    private final Dao<PlayerData, Integer> playerDataDao;
 
     /**
-     * @param playerDataDao the ORMLite DAO for the SPPlayer entity
+     * @param playerDataDao the ORMLite DAO for the PlayerData entity
      */
-    public PlayerDataService(Dao<PlayerData, UUID> playerDataDao) {
+    public PlayerDataService(Dao<PlayerData, Integer> playerDataDao) {
         this.playerDataDao = playerDataDao;
     }
 
-    //    @DatabaseField(columnName = "player_uuid", foreign = true, foreignAutoRefresh = true, canBeNull = false, unique = true)
-    //    public SPPlayer player;
-    //    @DatabaseField(columnName = "key", canBeNull = false)
-    //    public String key;
-    //    @DatabaseField(columnName = "value", canBeNull = false)
-    //    public String value;
-
     // create key value, pass in a SPPlayer object
     public void upsertKeyValue(SPPlayer player, String key, String value) throws SQLException {
-        PlayerData playerData = new PlayerData();
-        playerData.setPlayer(player);
-        playerData.setKey(key);
-        playerData.setValue(value);
-
+        if (player == null || key == null || value == null) {
+            return;
+        }
         // Check if the entry already exists
         PlayerData existingEntry = playerDataDao.queryBuilder()
                 .where()
@@ -46,11 +36,18 @@ public class PlayerDataService {
             playerDataDao.update(existingEntry);
         } else {
             // Insert a new entry
+            PlayerData playerData = new PlayerData();
+            playerData.setPlayer(player);
+            playerData.setKey(key);
+            playerData.setValue(value);
             playerDataDao.create(playerData);
         }
     }
 
     public String getValue(SPPlayer player, String key) throws SQLException {
+        if (player == null || key == null) {
+            return null;
+        }
         PlayerData playerData = playerDataDao.queryBuilder()
                 .where()
                 .eq("player_uuid", player.getUuid())

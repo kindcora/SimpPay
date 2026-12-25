@@ -33,8 +33,9 @@ public class CardSerialInput {
                     if (slot != AnvilGUI.Slot.OUTPUT) {
                         return Collections.emptyList();
                     }
-                    String serial = stateSnapshot.getText();
-                    if (serial == null || serial.isEmpty() || !serial.matches("\\d+")) {
+                    String rawSerial = stateSnapshot.getText();
+                    String serial = rawSerial != null ? rawSerial.trim() : "";
+                    if (serial.isEmpty() || !serial.matches("\\d+")) {
                         MessageConfig config = SPPlugin.getInstance().getConfigManager().getConfig(MessageConfig.class);
                         MessageUtil.sendMessage(player, config.invalidParam);
                         return Collections.emptyList();

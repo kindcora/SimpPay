@@ -20,12 +20,15 @@ public class CardDetail implements PaymentDetail {
 
     @Override
     public double getAmount() {
-        return price.getValue();
+        return price != null ? price.getValue() : 0;
     }
 
     @Override
     public PaymentDetail setAmount(int amount) {
-        price = CardPrice.fromValue(amount);
+        CardPrice parsed = CardPrice.fromValue(amount);
+        if (parsed != null) {
+            this.price = parsed;
+        }
         return this;
     }
 

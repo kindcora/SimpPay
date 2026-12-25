@@ -24,12 +24,29 @@ dependencies {
         exclude group: 'org.yaml', module: 'snakeyaml-engine'
     }
     implementation "dev.jorel:commandapi-bukkit-shade:9.7.0"
-    implementation("com.github.technicallycoded:FoliaLib:main-SNAPSHOT")
+    implementation("com.tcoded:FoliaLib:0.5.1")
     implementation('me.devnatan:inventory-framework-platform-bukkit:3.3.8')
     implementation 'me.devnatan:inventory-framework-anvil-input:3.3.8'
     implementation('me.devnatan:inventory-framework-platform-paper:3.3.8')
     implementation("com.github.retrooper:packetevents-spigot:2.8.0")
     implementation('net.wesjd:anvilgui:1.10.5-SNAPSHOT')
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'com.h2database:h2:2.3.232'
+    testImplementation 'com.j256.ormlite:ormlite-jdbc:6.1'
+    testImplementation 'com.zaxxer:HikariCP:6.3.0'
+    testImplementation 'com.google.code.gson:gson:2.13.1'
+    testImplementation 'commons-codec:commons-codec:1.18.0'
+    testImplementation "io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT"
+    testImplementation 'org.black_ixx:playerpoints:3.3.0'
+    testImplementation('me.clip:placeholderapi:2.11.6') {
+        exclude group: 'me.clip.placeholderapi', module: 'libs'
+    }
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }
 
 shadowJar {
@@ -55,10 +72,10 @@ shadowJar {
 tasks.register('sendRconCommand') {
     description = 'Sends "res" command to the Minecraft server via RCON'
     doLast {
-        def host = 'localhost'          // your server IP or hostname
-        def port = 25575                // your RCON port
-        def password = '123123123' // your RCON password
-        def command = 'res' // the command you want to send
+        def host = System.getenv('RCON_HOST') ?: 'localhost'          // your server IP or hostname
+        def port = (System.getenv('RCON_PORT') ?: '25575') as int     // your RCON port
+        def password = System.getenv('RCON_PASSWORD') ?: ''           // your RCON password
+        def command = System.getenv('RCON_COMMAND') ?: 'res'          // the command you want to send
         // Send the command and capture the response
         Rcon rcon = null
         try {

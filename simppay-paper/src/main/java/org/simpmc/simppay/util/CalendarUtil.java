@@ -1,138 +1,82 @@
 package org.simpmc.simppay.util;
 
-import java.util.Calendar;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAdjusters;
 
 public class CalendarUtil {
+    private static final DateTimeFormatter TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
+
+    private static ZonedDateTime toZonedDateTime(long timestamp) {
+        return Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault());
+    }
+
+    private static long endOfDayMillis(ZonedDateTime dateTime) {
+        return dateTime.with(LocalTime.of(23, 59, 59, 999_000_000)).toInstant().toEpochMilli();
+    }
+
     // Get first day of the week (Monday), at 0h
     public static long getFirstDayOfWeek(long timestamp) {
-        // Get the current date
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTimeInMillis(timestamp);
-        calendar.setFirstDayOfWeek(Calendar.MONDAY);
-
-
-        // Set the time to the first day of the week (Monday)
-        calendar.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY);
-        calendar.set(Calendar.HOUR_OF_DAY, 0);
-        calendar.set(Calendar.MINUTE, 0);
-        calendar.set(Calendar.SECOND, 0);
-        calendar.set(Calendar.MILLISECOND, 0);
-
-        return calendar.getTimeInMillis();
+        return toZonedDateTime(timestamp)
+                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                .with(LocalTime.MIN)
+                .toInstant()
+                .toEpochMilli();
     }
 
     // Get first day of the month, at 0h
     public static long getFirstDayOfMonth(long timestamp) {
-        // Get the current date
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTimeInMillis(timestamp);
-
-        // Set the time to the first day of the month
-        calendar.set(Calendar.DAY_OF_MONTH, 1);
-        calendar.set(Calendar.HOUR_OF_DAY, 0);
-        calendar.set(Calendar.MINUTE, 0);
-        calendar.set(Calendar.SECOND, 0);
-        calendar.set(Calendar.MILLISECOND, 0);
-
-        return calendar.getTimeInMillis();
+        return toZonedDateTime(timestamp)
+                .with(TemporalAdjusters.firstDayOfMonth())
+                .with(LocalTime.MIN)
+                .toInstant()
+                .toEpochMilli();
     }
 
     // Get first day of the year, at 0h
     public static long getFirstDayOfYear(long timestamp) {
-        // Get the current date
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTimeInMillis(timestamp);
-
-        // Set the time to the first day of the year
-        calendar.set(Calendar.DAY_OF_YEAR, 1);
-        calendar.set(Calendar.HOUR_OF_DAY, 0);
-        calendar.set(Calendar.MINUTE, 0);
-        calendar.set(Calendar.SECOND, 0);
-        calendar.set(Calendar.MILLISECOND, 0);
-
-        return calendar.getTimeInMillis();
+        return toZonedDateTime(timestamp)
+                .with(TemporalAdjusters.firstDayOfYear())
+                .with(LocalTime.MIN)
+                .toInstant()
+                .toEpochMilli();
     }
 
     // get 0h of the day
     public static long getFirstHourOfDay(long timestamp) {
-        // Get the current date
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTimeInMillis(timestamp);
-
-        // Set the time to the first hour of the day
-        calendar.set(Calendar.HOUR_OF_DAY, 0);
-        calendar.set(Calendar.MINUTE, 0);
-        calendar.set(Calendar.SECOND, 0);
-        calendar.set(Calendar.MILLISECOND, 0);
-
-        return calendar.getTimeInMillis();
+        return toZonedDateTime(timestamp)
+                .with(LocalTime.MIN)
+                .toInstant()
+                .toEpochMilli();
     }
 
     public static long getLastDayOfWeek(long timestamp) {
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTimeInMillis(timestamp);
-        calendar.setFirstDayOfWeek(Calendar.MONDAY);
-
-        // Set to the last day of the week (Sunday)
-        calendar.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY);
-        calendar.set(Calendar.HOUR_OF_DAY, 23);
-        calendar.set(Calendar.MINUTE, 59);
-        calendar.set(Calendar.SECOND, 59);
-        calendar.set(Calendar.MILLISECOND, 999);
-
-        return calendar.getTimeInMillis();
+        return endOfDayMillis(
+                toZonedDateTime(timestamp).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+        );
     }
 
     public static long getLastDayOfMonth(long timestamp) {
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTimeInMillis(timestamp);
-
-        // Set to the last day of the month
-        calendar.set(Calendar.DAY_OF_MONTH, calendar.getActualMaximum(Calendar.DAY_OF_MONTH));
-        calendar.set(Calendar.HOUR_OF_DAY, 23);
-        calendar.set(Calendar.MINUTE, 59);
-        calendar.set(Calendar.SECOND, 59);
-        calendar.set(Calendar.MILLISECOND, 999);
-
-        return calendar.getTimeInMillis();
+        return endOfDayMillis(
+                toZonedDateTime(timestamp).with(TemporalAdjusters.lastDayOfMonth())
+        );
     }
 
     public static long getLastDayOfYear(long timestamp) {
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTimeInMillis(timestamp);
-
-        // Set to the last day of the year
-        calendar.set(Calendar.DAY_OF_YEAR, calendar.getActualMaximum(Calendar.DAY_OF_YEAR));
-        calendar.set(Calendar.HOUR_OF_DAY, 23);
-        calendar.set(Calendar.MINUTE, 59);
-        calendar.set(Calendar.SECOND, 59);
-        calendar.set(Calendar.MILLISECOND, 999);
-
-        return calendar.getTimeInMillis();
+        return endOfDayMillis(
+                toZonedDateTime(timestamp).with(TemporalAdjusters.lastDayOfYear())
+        );
     }
 
     public static long getLastHourOfDay(long timestamp) {
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTimeInMillis(timestamp);
-
-        // Set to the last hour of the day
-        calendar.set(Calendar.HOUR_OF_DAY, 23);
-        calendar.set(Calendar.MINUTE, 59);
-        calendar.set(Calendar.SECOND, 59);
-        calendar.set(Calendar.MILLISECOND, 999);
-
-        return calendar.getTimeInMillis();
+        return endOfDayMillis(toZonedDateTime(timestamp));
     }
 
     public static String getFormattedTimestamp(long timestamp) {
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTimeInMillis(timestamp);
-        return String.format("%02d/%02d/%04d %02d:%02d:%02d",
-                calendar.get(Calendar.DAY_OF_MONTH),
-                calendar.get(Calendar.MONTH) + 1, // Months are 0-based
-                calendar.get(Calendar.YEAR),
-                calendar.get(Calendar.HOUR_OF_DAY),
-                calendar.get(Calendar.MINUTE),
-                calendar.get(Calendar.SECOND));
+        return TIMESTAMP_FORMATTER.format(toZonedDateTime(timestamp));
     }
 }

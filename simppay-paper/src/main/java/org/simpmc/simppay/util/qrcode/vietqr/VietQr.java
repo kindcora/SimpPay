@@ -21,24 +21,8 @@ public class VietQr {
     }
 
     private static String getCrc16Valid(String vietQRCode) {
-        int crc = crc16(vietQRCode.getBytes());
-        String crcCode = Integer.toHexString(crc);
-
-        if (crcCode.length() == 4) {
-            return crcCode;
-        }
-        if (crcCode.length() == 3) {
-            return "0" + crcCode;
-        }
-        if (crcCode.length() == 2) {
-            return "00" + crcCode;
-        }
-        if (crcCode.length() == 1) {
-            return "000" + crcCode;
-        }
-        return crcCode;
-
-
+        int crc = crc16(vietQRCode.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return String.format("%04x", crc);
     }
 
     public static String getVietQrNotAmount(String bankid, String bankacc) {
@@ -84,7 +68,6 @@ public class VietQr {
         vietQRCode += "6304";
         String crcCode = getCrc16Valid(vietQRCode);
         vietQRCode += crcCode.toUpperCase();
-        System.out.println(vietQRCode);
         return vietQRCode;
     }
 

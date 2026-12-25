@@ -24,34 +24,43 @@ public class BankPromptListener implements Listener {
 
         MessageConfig config = ConfigManager.getInstance().getConfig(MessageConfig.class);
         BankingData bankingData = event.getBankingData();
-        MessageUtil.sendMessage(event.getPlayerUUID(), config.promptPaymentLink.replace("<link>", bankingData.getUrl()));
+        if (bankingData == null) {
+            return;
+        }
+        if (config != null && bankingData.getUrl() != null && !bankingData.getUrl().isEmpty()) {
+            MessageUtil.sendMessage(event.getPlayerUUID(), config.promptPaymentLink.replace("<link>", bankingData.getUrl()));
+        }
 
         // Sending packet map to player
-
         Player player = Bukkit.getPlayer(event.getPlayerUUID());
         if (player == null) {
             return;
         }
         String qrCode;
-        if (bankingData.getQrString() != null) {
+        if (bankingData.getQrString() != null && !bankingData.getQrString().isEmpty()) {
             qrCode = bankingData.getQrString();
         } else {
             qrCode = VietQr.getVietQr(
                     bankingData.bin,
                     bankingData.accountNumber,
-                    String.valueOf(bankingData.amount),
+                    String.valueOf((long) bankingData.amount),
                     bankingData.desc
             );
+        }
+        if (qrCode == null || qrCode.isEmpty()) {
+            MessageUtil.debug("BankPrompt: QR code string is empty");
+            return;
         }
         MessageUtil.debug("BankPrompt: " + qrCode);
 
         byte[] mapBytes = MapQR.encodeTextToMapBytes(qrCode);
+        if (mapBytes == null) {
+            return;
+        }
 
         SPPlugin.getInstance().getPaymentService().getPlayerBankQRCode().put(event.getPlayerUUID(), mapBytes);
         // PacketEvents
         // Forge a fake mapData
         MapQR.sendPacketQRMap(mapBytes, player);
-
-
     }
 }

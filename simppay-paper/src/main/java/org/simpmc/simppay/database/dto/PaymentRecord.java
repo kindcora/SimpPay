@@ -30,37 +30,37 @@ public class PaymentRecord {
     public static PaymentRecord fromBank(BankingPayment bp) {
         return PaymentRecord.builder()
                 .paymentId(bp.getPaymentID())
-                .timestamp(Date.from(Instant.ofEpochSecond(bp.getTimestamp()))) // TODO: better way to handle this
-                .playerName(bp.getPlayer().getName())
+                .timestamp(Date.from(Instant.ofEpochMilli(bp.getTimestamp())))
+                .playerName(bp.getPlayer() != null ? bp.getPlayer().getName() : "Unknown")
                 .paymentType(PaymentType.BANKING)
-                .provider(bp.getApiProvider().name())
+                .provider(bp.getApiProvider() != null ? bp.getApiProvider().name() : "Unknown")
                 .serial(Optional.empty())
                 .pin(Optional.empty())
                 .amount(bp.getAmount())
                 .trueAmount(Optional.empty())
                 .telco(Optional.empty())
-                .refId(bp.getRefID())
+                .refId(bp.getRefID() != null ? bp.getRefID() : "")
                 .build();
     }
 
     public static PaymentRecord fromCard(CardPayment cp) {
         return PaymentRecord.builder()
                 .paymentId(cp.getPaymentID())
-                .timestamp(Date.from(Instant.ofEpochSecond(cp.getTimestamp()))) // TODO: better way to handle this
+                .timestamp(Date.from(Instant.ofEpochMilli(cp.getTimestamp())))
                 .paymentType(PaymentType.CARD)
-                .playerName(cp.getPlayer().getName())
-                .provider(cp.getApiProvider().name())
-                .serial(Optional.of(cp.getSerial()))
-                .pin(Optional.of(cp.getPin()))
+                .playerName(cp.getPlayer() != null ? cp.getPlayer().getName() : "Unknown")
+                .provider(cp.getApiProvider() != null ? cp.getApiProvider().name() : "Unknown")
+                .serial(Optional.ofNullable(cp.getSerial()))
+                .pin(Optional.ofNullable(cp.getPin()))
                 .amount(cp.getAmount())
                 .trueAmount(Optional.of(cp.getTrueAmount()))
-                .refId(cp.getRefID())
-                .telco(Optional.of(cp.getCardType()))
+                .refId(cp.getRefID() != null ? cp.getRefID() : "")
+                .telco(Optional.ofNullable(cp.getCardType()))
                 .build();
     }
 
     public String getTelco() {
-        if (telco.isEmpty()) {
+        if (telco == null || telco.isEmpty()) {
             return "?";
         }
         return telco.map(CardType::toString).orElse("?");

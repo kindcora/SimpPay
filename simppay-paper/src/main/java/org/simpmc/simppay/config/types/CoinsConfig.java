@@ -67,9 +67,39 @@ public class CoinsConfig {
     public LocalDateTime promoEndTime = LocalDateTime.parse("30/04/1975 11:30", formatter);
 
     public double getPromoRate() {
-        if (promoEndTime.isBefore(LocalDateTime.now())) {
+        if (promoEndTime == null || promoEndTime.isBefore(LocalDateTime.now())) {
             return 0.0;
         }
-        return promoRate;
+        if (!Double.isFinite(promoRate)) {
+            return 0.0;
+        }
+        return Math.max(0.0, promoRate);
+    }
+
+    public long calculateCardCoins(CardPrice price) {
+        if (price == null || cardToCoins == null) {
+            return 0L;
+        }
+        Long baseCoinObj = cardToCoins.get(price);
+        if (baseCoinObj == null || baseCoinObj <= 0L) {
+            return 0L;
+        }
+        java.math.BigDecimal base = java.math.BigDecimal.valueOf(baseCoinObj);
+        java.math.BigDecimal promo = base.multiply(java.math.BigDecimal.valueOf(getPromoRate()));
+        return base.add(promo).longValue();
+    }
+
+    public long calculateBankCoins(double amountVnd) {
+        if (!Double.isFinite(amountVnd) || amountVnd <= 0.0
+                || !Double.isFinite(baseBankRate) || baseBankRate <= 0.0) {
+            return 0L;
+        }
+        double safeExtraRate = Double.isFinite(extraBankRate) ? Math.max(0.0, extraBankRate) : 0.0;
+        java.math.BigDecimal units = java.math.BigDecimal.valueOf(amountVnd)
+                .divide(java.math.BigDecimal.valueOf(1000L), 10, java.math.RoundingMode.HALF_UP);
+        java.math.BigDecimal base = units.multiply(java.math.BigDecimal.valueOf(baseBankRate));
+        java.math.BigDecimal extra = units.multiply(java.math.BigDecimal.valueOf(safeExtraRate));
+        java.math.BigDecimal promo = units.multiply(java.math.BigDecimal.valueOf(getPromoRate()));
+        return base.add(extra).add(promo).longValue();
     }
 }

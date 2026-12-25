@@ -34,17 +34,19 @@ public class ServerPaymentHistoryView extends View {
                         String formattedValue = String.format("%,.0f", paymentRecord.getAmount());
                         return formattedValue + "đ";
                     }).replaceStringInName("{card_type}", paymentRecord.getTelco());
-                    List<String> lores = item.getLores().stream()
-                            .map(line ->
-                                    line.replace("{time}", CalendarUtil.getFormattedTimestamp(paymentRecord.getTimestamp().getTime()))
-                                            .replace("{serial}", paymentRecord.getSerial().orElse("0"))
-                                            .replace("{pin}", paymentRecord.getPin().orElse("0"))
-                                            .replace("{api}", paymentRecord.getProvider())
-                                            .replace("{transaction_id}", paymentRecord.getRefId())
-                                            .replace("{name}", paymentRecord.getPlayerName()
-                                            ))
-                            .toList();
-                    item.setLores(lores);
+                    if (item.getLores() != null) {
+                        List<String> lores = item.getLores().stream()
+                                .map(line ->
+                                        line.replace("{time}", CalendarUtil.getFormattedTimestamp(paymentRecord.getTimestamp().getTime()))
+                                                .replace("{serial}", paymentRecord.getSerial().orElse("0"))
+                                                .replace("{pin}", paymentRecord.getPin().orElse("0"))
+                                                .replace("{api}", paymentRecord.getProvider())
+                                                .replace("{transaction_id}", paymentRecord.getRefId())
+                                                .replace("{name}", paymentRecord.getPlayerName()
+                                                ))
+                                .toList();
+                        item.setLores(lores);
+                    }
                     bukkitItemComponentBuilder.withItem(item.getItemStack(ctx.getPlayer()));
                 }
 
@@ -54,15 +56,17 @@ public class ServerPaymentHistoryView extends View {
                                 return formattedValue + "đ";
                             })
                             .replaceStringInName("{card_type}", paymentRecord.getTelco());
-                    List<String> lores = item.getLores().stream()
-                            .map(line ->
-                                    line.replace("{time}", CalendarUtil.getFormattedTimestamp(paymentRecord.getTimestamp().getTime()))
-                                            .replace("{api}", paymentRecord.getProvider())
-                                            .replace("{transaction_id}", paymentRecord.getRefId())
-                                            .replace("{name}", paymentRecord.getPlayerName()
-                                            ))
-                            .toList();
-                    item.setLores(lores);
+                    if (item.getLores() != null) {
+                        List<String> lores = item.getLores().stream()
+                                .map(line ->
+                                        line.replace("{time}", CalendarUtil.getFormattedTimestamp(paymentRecord.getTimestamp().getTime()))
+                                                .replace("{api}", paymentRecord.getProvider())
+                                                .replace("{transaction_id}", paymentRecord.getRefId())
+                                                .replace("{name}", paymentRecord.getPlayerName()
+                                                ))
+                                .toList();
+                        item.setLores(lores);
+                    }
                     bukkitItemComponentBuilder.withItem(item.getItemStack(ctx.getPlayer()));
                 }
             })
