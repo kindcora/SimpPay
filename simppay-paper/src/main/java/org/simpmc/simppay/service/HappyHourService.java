@@ -83,7 +83,13 @@ public class HappyHourService implements Listener {
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         tick(ZonedDateTime.now());
         tickerTask = plugin.getFoliaLib().getScheduler().runTimerAsync(
-                () -> tick(ZonedDateTime.now()),
+                () -> {
+                    HappyHourConfig cfg = configSupplier.get();
+                    if ((cfg == null || !cfg.enabled) && currentActive == null && activeBossBar == null) {
+                        return;
+                    }
+                    tick(ZonedDateTime.now());
+                },
                 20L * 5L,
                 20L * 5L
         );
@@ -110,6 +116,11 @@ public class HappyHourService implements Listener {
         HappyHourConfig cfg = configSupplier.get();
         if (cfg == null || !cfg.enabled) {
             return 0.0;
+        }
+        if (tickerTask != null) {
+            // Hot path (PlaceholderAPI / GUI): O(1) volatile read maintained by 5s background ticker
+            ActiveHappyHour cached = currentActive;
+            return cached != null ? cached.bonusRate() : 0.0;
         }
         ActiveHappyHour active = evaluateNow(cfg, ZonedDateTime.now(cfg.resolveZoneId())).orElse(null);
         return active != null ? active.bonusRate() : 0.0;

@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class NaplandauListener implements Listener {
     private final Set<UUID> processingFirstCharge = ConcurrentHashMap.newKeySet();
+    private final Object firstChargeIpLock = new Object();
 
     public NaplandauListener(SPPlugin plugin) {
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
@@ -50,40 +51,74 @@ public class NaplandauListener implements Listener {
                     return;
                 }
                 if (!"true".equalsIgnoreCase(value)) {
-                    // Optional cracked-server Anti-Alt IP limit on First-Charge bonus
+                    // Optional cracked-server Anti-Alt IP limit on First-Charge bonus.
+                    // Synchronized across all accounts so two alts on the same IP cannot race past maxFirstChargePerIp,
+                    // and checks BOTH recipient IP and gift-buyer IP so gifting cannot bypass IP limits.
                     SecurityConfig secCfg = ConfigManager.getInstance() != null
                             ? ConfigManager.getInstance().getConfig(SecurityConfig.class)
                             : null;
                     Player onlineNow = Bukkit.getPlayer(playerUUID);
-                    String ipHash = onlineNow != null
+                    String recipientIpHash = onlineNow != null
                             ? IpSecurityUtil.resolveTrackedIpHash(onlineNow)
                             : player.getLastIpHash();
-                    if (secCfg != null && secCfg.maxFirstChargePerIp > 0 && ipHash != null && !ipHash.isBlank()) {
+
+                    String buyerIpHash = null;
+                    if (event.getPaymentDetail() instanceof org.simpmc.simppay.model.detail.BankingDetail bd && bd.isGift()) {
+                        UUID buyerUuid = bd.getGiftSenderUUID();
+                        Player onlineBuyer = Bukkit.getPlayer(buyerUuid);
+                        if (onlineBuyer != null) {
+                            buyerIpHash = IpSecurityUtil.resolveTrackedIpHash(onlineBuyer);
+                        } else {
+                            SPPlayer dbBuyer = playerService.findByUuid(buyerUuid);
+                            if (dbBuyer != null) {
+                                buyerIpHash = dbBuyer.getLastIpHash();
+                            }
+                        }
+                    }
+                    String trackingIpHash = (buyerIpHash != null && !buyerIpHash.isBlank()) ? buyerIpHash : recipientIpHash;
+
+                    synchronized (firstChargeIpLock) {
+                        // Re-read inside lock in case another event just marked first_charge
                         try {
-                            long ipCount = plugin.getDatabaseService().getPlayerDataService()
-                                    .countByKeyAndValue("first_charge_ip", ipHash);
-                            if (ipCount >= secCfg.maxFirstChargePerIp) {
-                                // Mark player as already charged so they won't re-trigger, without granting alt bonus
-                                plugin.getDatabaseService().getPlayerDataService().upsertKeyValue(player, "first_charge", "true");
-                                plugin.getLogger().info("[SimpPay-Security] Skipped first-charge bonus for "
-                                        + player.getName() + " (" + playerUUID + "): IP limit reached ("
-                                        + ipCount + "/" + secCfg.maxFirstChargePerIp + ").");
+                            if ("true".equalsIgnoreCase(plugin.getDatabaseService().getPlayerDataService().getValue(player, "first_charge"))) {
                                 return;
                             }
                         } catch (SQLException e) {
                             e.printStackTrace();
+                            return;
                         }
-                    }
 
-                    try {
-                        plugin.getDatabaseService().getPlayerDataService().upsertKeyValue(player, "first_charge", "true");
-                        if (ipHash != null && !ipHash.isBlank()) {
-                            plugin.getDatabaseService().getPlayerDataService().upsertKeyValue(player, "first_charge_ip", ipHash);
+                        if (secCfg != null && secCfg.maxFirstChargePerIp > 0) {
+                            try {
+                                long recipientIpCount = (recipientIpHash != null && !recipientIpHash.isBlank())
+                                        ? plugin.getDatabaseService().getPlayerDataService().countByKeyAndValue("first_charge_ip", recipientIpHash)
+                                        : 0L;
+                                long buyerIpCount = (buyerIpHash != null && !buyerIpHash.isBlank() && !buyerIpHash.equals(recipientIpHash))
+                                        ? plugin.getDatabaseService().getPlayerDataService().countByKeyAndValue("first_charge_ip", buyerIpHash)
+                                        : 0L;
+                                if (recipientIpCount >= secCfg.maxFirstChargePerIp || buyerIpCount >= secCfg.maxFirstChargePerIp) {
+                                    plugin.getDatabaseService().getPlayerDataService().upsertKeyValue(player, "first_charge", "true");
+                                    plugin.getLogger().info("[SimpPay-Security] Skipped first-charge bonus for "
+                                            + player.getName() + " (" + playerUUID + "): IP limit reached (recipientIp="
+                                            + recipientIpCount + ", buyerIp=" + buyerIpCount + ", max=" + secCfg.maxFirstChargePerIp + ").");
+                                    return;
+                                }
+                            } catch (SQLException e) {
+                                e.printStackTrace();
+                                return;
+                            }
                         }
-                    } catch (SQLException e) {
-                        plugin.getLogger().severe("[SimpPay-Audit] Failed to persist first_charge flag for player=" + playerUUID + ": " + e.getMessage());
-                        e.printStackTrace();
-                        return;
+
+                        try {
+                            plugin.getDatabaseService().getPlayerDataService().upsertKeyValue(player, "first_charge", "true");
+                            if (trackingIpHash != null && !trackingIpHash.isBlank()) {
+                                plugin.getDatabaseService().getPlayerDataService().upsertKeyValue(player, "first_charge_ip", trackingIpHash);
+                            }
+                        } catch (SQLException e) {
+                            plugin.getLogger().severe("[SimpPay-Audit] Failed to persist first_charge flag for player=" + playerUUID + ": " + e.getMessage());
+                            e.printStackTrace();
+                            return;
+                        }
                     }
                     NaplandauConfig naplandauConfig = plugin.getConfigManager().getConfig(NaplandauConfig.class);
                     if (naplandauConfig == null || naplandauConfig.commands == null || naplandauConfig.commands.isEmpty()) {

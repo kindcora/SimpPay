@@ -100,11 +100,15 @@ public class BundleService {
             return;
         }
         try {
+            long now = System.currentTimeMillis();
+            if (historyCache.size() > 500) {
+                historyCache.entrySet().removeIf(e -> (now - e.getValue().fetchedAtMillis()) > CACHE_TTL_MILLIS);
+            }
             List<BundlePurchase> list = purchaseDao.queryBuilder()
                     .where()
                     .eq("player_uuid", playerUUID)
                     .query();
-            historyCache.put(playerUUID, new CachedHistory(System.currentTimeMillis(), list));
+            historyCache.put(playerUUID, new CachedHistory(now, list));
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -147,7 +151,8 @@ public class BundleService {
         }
         Map.Entry<String, BundlesConfig.BundleEntry> found = cfg.findBundle(rawBundleId);
         if (found == null || found.getValue() == null || !found.getValue().isEnabled()) {
-            return BundleCheckResult.fail("<color:#ff5555>Không tìm thấy gói nạp <white>" + rawBundleId + "<color:#ff5555>!");
+            String safeId = org.simpmc.simppay.util.MessageUtil.escapeUserInput(rawBundleId);
+            return BundleCheckResult.fail("<color:#ff5555>Không tìm thấy gói nạp <white>" + safeId + "<color:#ff5555>!");
         }
         String bundleId = found.getKey();
         BundlesConfig.BundleEntry entry = found.getValue();
@@ -220,6 +225,48 @@ public class BundleService {
     }
 
     /**
+     * Atomically validates bundle eligibility (enabled, paid amount >= bundle price, per-player & per-IP limits,
+     * paymentId idempotency) AND persists the {@link BundlePurchase} row under one synchronized lock.
+     * Closes the TOCTOU race where two concurrent orders (e.g., self + gift) could both pass limit checks.
+     */
+    public synchronized BundleCheckResult tryClaimPurchase(
+            UUID paymentId,
+            UUID playerUUID,
+            String playerName,
+            String rawBundleId,
+            double paidVnd,
+            String ipHash,
+            long nowMillis
+    ) {
+        if (paymentId == null || playerUUID == null || rawBundleId == null || rawBundleId.isBlank()) {
+            return BundleCheckResult.fail("<color:#ff5555>Thông tin gói nạp không hợp lệ!");
+        }
+        if (purchaseDao != null) {
+            try {
+                if (purchaseDao.idExists(paymentId)) {
+                    return BundleCheckResult.fail("<color:#ff5555>Giao dịch gói nạp này đã được ghi nhận trước đó!");
+                }
+            } catch (SQLException e) {
+                e.printStackTrace();
+                return BundleCheckResult.fail("<color:#ff5555>Không thể kiểm tra lịch sử gói nạp lúc này!");
+            }
+        }
+        BundleCheckResult eligibility = checkPurchaseAllowed(playerUUID, ipHash, rawBundleId, nowMillis);
+        if (!eligibility.allowed() || eligibility.bundle() == null) {
+            return eligibility;
+        }
+        long paidLong = Math.round(paidVnd);
+        if (paidLong < eligibility.bundle().getPriceVnd()) {
+            return BundleCheckResult.fail("Paid " + paidLong + "đ < bundle price " + eligibility.bundle().getPriceVnd() + "đ");
+        }
+        boolean recorded = recordPurchase(paymentId, playerUUID, playerName, eligibility.bundleId(), paidVnd, ipHash, nowMillis);
+        if (!recorded) {
+            return BundleCheckResult.fail("Could not persist bundle purchase for payment=" + paymentId);
+        }
+        return eligibility;
+    }
+
+    /**
      * Records a completed bundle purchase idempotently by paymentId.
      * Returns {@code true} if recorded now, {@code false} if already recorded or error.
      */
@@ -287,13 +334,18 @@ public class BundleService {
             return new BundleStats(0L, 0.0);
         }
         try {
-            List<BundlePurchase> all = purchaseDao.queryForAll();
-            double sum = 0.0;
-            for (BundlePurchase p : all) {
-                sum += p.getPriceVnd();
+            var qb = purchaseDao.queryBuilder();
+            qb.selectRaw("COUNT(*)", "COALESCE(SUM(price_vnd), 0)");
+            try (var results = qb.queryRaw()) {
+                String[] row = results.getFirstResult();
+                if (row != null && row.length >= 2) {
+                    long count = row[0] != null ? Long.parseLong(row[0]) : 0L;
+                    double sum = row[1] != null ? Double.parseDouble(row[1]) : 0.0;
+                    return new BundleStats(count, sum);
+                }
             }
-            return new BundleStats(all.size(), sum);
-        } catch (SQLException e) {
+            return new BundleStats(0L, 0.0);
+        } catch (Exception e) {
             e.printStackTrace();
             return new BundleStats(0L, 0.0);
         }

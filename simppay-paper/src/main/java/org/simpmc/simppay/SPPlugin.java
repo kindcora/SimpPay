@@ -77,6 +77,8 @@ public final class SPPlugin extends JavaPlugin {
     private org.simpmc.simppay.service.PendingRewardService pendingRewardService;
     @Getter
     private org.simpmc.simppay.service.UuidMigrationService uuidMigrationService;
+    @Getter
+    private org.simpmc.simppay.service.PendingOrderRecoveryService pendingOrderRecoveryService;
     private HookManager hookManager;
     private boolean dev = false;
     @Getter
@@ -123,6 +125,7 @@ public final class SPPlugin extends JavaPlugin {
         networkSyncService = new NetworkSyncService(database.getSessionLockDao(), database.getNetworkCounterDao());
         pendingRewardService = new org.simpmc.simppay.service.PendingRewardService(database.getPendingRewardDao());
         uuidMigrationService = new org.simpmc.simppay.service.UuidMigrationService(database);
+        pendingOrderRecoveryService = new org.simpmc.simppay.service.PendingOrderRecoveryService(database.getActivePendingOrderDao());
         cacheDataService = CacheDataService.getInstance();
         hookManager = new HookManager(this);
         paymentService = new PaymentService();
@@ -137,7 +140,27 @@ public final class SPPlugin extends JavaPlugin {
         registerListener();
         commandHandler.onEnable();
         registerInventoryFramework();
+        printStartupBanner();
         runCrackedServerDiagnostics();
+        pendingOrderRecoveryService.scheduleStartupRecovery(this);
+    }
+
+    private void printStartupBanner() {
+        String version = getDescription() != null ? getDescription().getVersion() : "1.7.0";
+        String gateway = String.valueOf(PaymentService.getBankAPI());
+        org.simpmc.simppay.config.types.MainConfig mainCfg = ConfigManager.getInstance().getConfig(org.simpmc.simppay.config.types.MainConfig.class);
+        DatabaseConfig dbCfg = ConfigManager.getInstance().getConfig(DatabaseConfig.class);
+        String guiMode = (mainCfg != null && mainCfg.guiType != null) ? mainCfg.guiType.name() : "AUTO";
+        String dbType = (dbCfg != null && dbCfg.getType() != null) ? dbCfg.getType().toUpperCase() : "H2";
+        String auth = String.valueOf(org.simpmc.simppay.hook.AuthGuardHook.getDetectedProvider());
+        String sync = (networkSyncService != null && networkSyncService.isEnabled()) ? "ENABLED" : "LOCAL";
+        String mode = getServer().getOnlineMode() ? "ONLINE" : "CRACKED (offline-mode)";
+        getLogger().info("==================================================");
+        getLogger().info("  ✦ SimpPay v" + version + " — VietQR Banking Plugin ✦");
+        getLogger().info("  ▸ Gateway: " + gateway + " | GUI: " + guiMode + " | DB: " + dbType);
+        getLogger().info("  ▸ Server : " + mode + " | AuthGuard: " + auth);
+        getLogger().info("  ▸ Bedrock: " + (floodgateEnabled ? "Floodgate ON" : "OFF") + " | Sync: " + sync + " | Recovery: ACTIVE");
+        getLogger().info("==================================================");
     }
 
     private void runCrackedServerDiagnostics() {

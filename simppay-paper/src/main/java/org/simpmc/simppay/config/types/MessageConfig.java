@@ -14,43 +14,43 @@ public class MessageConfig {
     // <gradient:#f9535c:#FCD05C>SimpPay</gradient>
     @Comment({"Tất cả message đều hỗ trợ PlaceholderAPI dưới dạng [papi:<placeholder>]",
             "Không điền % %, ví dụ <papi:player_name>"})
-    public String prefix = "<dark_gray>[<gradient:#E34949:#D8DB5C><bold>SimpPay</bold><dark_gray>] <reset>";
+    public String prefix = "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#475569>┃ <reset>";
 
-    public String configReloaded = "<color:#B3E664>Tải lại config thành công!";
+    public String configReloaded = "<#34D399>✔ Đã tải lại toàn bộ cấu hình thành công!";
 
-    public String pendingCard = "<color:#E7EE88>Thẻ của bạn đang được xử lý, vui lòng chờ trong giây lát...";
+    public String pendingCard = "<#FBBF24>⏳ Thẻ của bạn đang được hệ thống xử lý, vui lòng chờ trong giây lát...";
 
-    public String cardDisabled = "<color:#ff5555>Nạp thẻ cào hiện đang tạm tắt! Vui lòng dùng <white>/bank <số tiền><color:#ff5555> để nạp qua chuyển khoản VietQR (nhận nhiều xu hơn)!";
+    public String cardDisabled = "<#F87171>✖ Nạp thẻ cào hiện đang tạm tắt! <#94A3B8>Hãy dùng <click:run_command:'/bank'><#38BDF8><bold>/bank</bold></click> <#94A3B8>để nạp VietQR (nhận nhiều xu hơn)!";
 
-    public String failedCard = "<color:#ff0000>Nạp thẻ thất bại!";
+    public String failedCard = "<#F87171>✖ Nạp thẻ thất bại! Vui lòng kiểm tra lại mệnh giá, serial và mã thẻ.";
 
-    public String wrongPriceCard = "<color:#ff0000>Thẻ cào của bạn nhập sai mệnh giá, bạn đã được cộng thẻ trị giá <white><amount><color:#ff0000> vào tài khoản!";
+    public String wrongPriceCard = "<#FBBF24>⚠ Bạn đã chọn sai mệnh giá thẻ cào — hệ thống đã cộng theo mệnh giá thực <white><bold><amount>đ</bold><#FBBF24>!";
 
-    public String successPayment = "<color:#00ff00>Nạp thành công với mệnh giá <white><amount>đ<color:#00ff00>!";
+    public String successPayment = "<#34D399><bold>✔ Nạp tiền thành công!</bold> <#94A3B8>Đã ghi nhận giao dịch <white><bold><amount>đ</bold> <#94A3B8>vào tài khoản của bạn!";
 
-    public String cancelBanking = "<color:#ff0000>Đã hủy yêu cầu thanh toán ngân hàng!";
+    public String cancelBanking = "<#F87171>✖ Đã hủy phiên chuyển khoản VietQR đang chờ.";
 
-    public String existBankingSession = "<color:#ff0000>Bạn đã tạo lệnh nạp trước đó rồi! Nếu muốn tạo lệnh nạp mới, hãy gõ /bank cancel";
+    public String existBankingSession = "<#FBBF24>⚠ Bạn đang có một phiên VietQR chờ thanh toán! <#94A3B8>Gõ <click:run_command:'/bank cancel'><#F87171><bold>/bank cancel</bold></click> <#94A3B8>nếu muốn tạo mã mới.";
 
-    public String noExistBankingSession = "<color:#ff0000>Bạn chưa tạo lệnh nạp nào cả! Hãy gõ <white>/bank <số tiền><color:#ff0000> để tạo lệnh nạp mới!";
+    public String noExistBankingSession = "<#F87171>✖ Bạn chưa có phiên nạp nào đang chờ! <#94A3B8>Dùng <click:run_command:'/bank'><#38BDF8><bold>/bank</bold></click> <#94A3B8>để mở giao diện nạp.";
 
-    public String pendingBank = "<color:#00ff00>Hãy quét mã QR ở bên tay của bạn để thanh toán!";
+    public String pendingBank = "<#34D399>✦ Đã tạo mã VietQR! <#94A3B8>Hãy quét bản đồ QR trên tay hoặc sao chép thông tin chuyển khoản bên dưới.";
 
-    public String promptPaymentLink = "<color:#00ff00>Bạn có thể thanh toán qua đường dẫn sau nếu QR trên tay bị lỗi: <dark_green><click:open_url:'<link>'>Click vào đây</click>";
+    public String promptPaymentLink = "<#94A3B8>▸ Link ảnh QR / Thanh toán: <#38BDF8><bold><click:open_url:'<link>'><hover:show_text:'<aqua>Bấm để mở trang QR trên trình duyệt'>[🔗 Bấm Mở Trang VietQR]</hover></click></bold>";
 
-    public String bankTransferInfo = "<color:#E7EE88>Thông tin CK thủ công: <white>STK: <aqua><account></aqua> <gray>| <white>Số tiền: <green><amount>đ</green> <gray>| <white>Nội dung: <yellow><click:copy_to_clipboard:'<desc>'><desc></click></yellow> <gray>(bấm để sao chép)";
+    public String bankTransferInfo = "<#94A3B8>▸ CK thủ công: <white>STK: <click:copy_to_clipboard:'<account>'><hover:show_text:'<green>Bấm để sao chép STK'><#38BDF8><bold><account></bold></hover></click> <#475569>┃ <white>Tiền: <#34D399><bold><amount>đ</bold> <#475569>┃ <white>ND: <click:copy_to_clipboard:'<desc>'><hover:show_text:'<yellow>Bấm để sao chép nội dung CK'><#FBBF24><bold><desc></bold></hover></click> <#64748B>(chạm để copy)";
 
-    public String bankUsageInfo = "<color:#E7EE88>Cách nạp VietQR: <white>/<label> <số tiền|cancel> <gray>(Tối thiểu <white><min>đ<gray>, tỷ lệ hiện tại: <green>1.000đ = <rate> xu<gray>)";
+    public String bankUsageInfo = "<#94A3B8>Cách nạp VietQR: <#38BDF8>/<label> <số tiền|menu|dialog|goi|code|gift|claim|cancel|help> <#64748B>(Tối thiểu <white><min>đ<#64748B>, tỷ lệ: <#34D399>1.000đ = <rate> xu<#64748B>)";
 
-    public String mustDivisibleBy1000 = "<color:#ff0000>Số tiền phải chia hết cho <white>1000<color:#ff0000>!";
+    public String mustDivisibleBy1000 = "<#F87171>✖ Số tiền nạp phải chia hết cho <white><bold>1.000đ</bold><#F87171>!";
 
-    public String unknownErrror = "<color:#ff0000>Lỗi không xác định! Hãy báo cho<white> Admin Server<color:#ff0000> để kiểm tra lỗi!";
+    public String unknownErrror = "<#F87171>✖ Đã xảy ra lỗi không xác định! Vui lòng báo cho <white>Admin Server <#F87171>để kiểm tra.";
 
-    public String invalidAmount = "<color:#ff0000>Số tiền nạp tối thiểu là <white>{amount}<color:#ff0000>!";
+    public String invalidAmount = "<#F87171>✖ Số tiền không hợp lệ (tối thiểu <white><bold>{amount}đ</bold><#F87171>)!";
 
-    public String invalidParam = "<color:#ff0000>Serial hoặc mã thẻ nhập vào chưa chính xác!";
+    public String invalidParam = "<#F87171>✖ Số Serial, mã thẻ hoặc mệnh giá chưa chính xác!";
 
-    public String playerNotFound = "<color:#ff0000>Không tìm thấy người chơi nào với tên <white>{name}<color:#ff0000>!";
+    public String playerNotFound = "<#F87171>✖ Không tìm thấy người chơi <white>{name}<#F87171>!";
 
     // TODO: store sound directly or have a toSound method
     public Map<PaymentStatus, SoundConfig> soundEffect = Map.of(

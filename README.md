@@ -26,15 +26,21 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
   - Scratch card commands (`/napthe`, `/napthenhanh`) are disabled by default (`card/card-config.yml -> enabled: false`) and gracefully guide players to `/bank <amount>`
 - **Real-Money Transaction Hardening:**
   - Atomic single-settlement claiming & idempotency guards to prevent double-crediting coins, commands, or DB rows
+  - **Automatic Crash & Restart Order Recovery (`active_pending_orders`)**: Durably journals active PayOS/SePay VietQR orders on creation and automatically resumes polling or settles post-downtime paid orders on startup (with transient-error protection & strict DB/JVM deduplication — zero lost payments even after `OOM` / `kill -9` or scheduled restarts)
   - SePay 5-layer verification: incoming-only check, account/VA check, strict word-boundary order-code matching (zero prefix collisions), GMT+7 timestamp guard, persistent DB `ref_id` deduplication, underpayment protection, overpayment exact-amount crediting, and shared 2-second response caching to avoid HTTP `429`
   - Safe `/bank cancel` vs. `PAID` reconciliation (if a player paid right before cancelling, coins are credited instead of lost)
   - Resilient polling across transient HTTP `429` / `5xx` / `UNDERPAID` gateway responses and brief player disconnects
   - Exact `BigDecimal` coin calculation (eliminates floating-point truncation)
-  - Idempotent H2 and MySQL 8+ (`mysql-params`) schema/index initialization and `[SimpPay-Audit]` audit logs
-- **Dual-GUI & Cross-Platform UI (Chest Menu + Minecraft Native Dialog + Bedrock Form):**
+  - Idempotent H2 and MySQL 8+ (`mysql-params`) schema/index initialization, clean production logging (`main-config.yml -> debug: false`), and `[SimpPay-Audit]` audit logs
+  - **Anti-Exploit & Lightweight Performance Engine**: Atomic bundle claiming (closes multi-threaded TOCTOU bypass), synchronized first-charge IP checks (including gift buyer IP), per-player command rate limiting against gateway HTTP `429` spam, universal MiniMessage/`<papi:...>` tag-injection escaping, disconnect rollback on pending reward delivery, zero-item-theft Paper Native Anvil cleanup, 2-query SQL `CASE WHEN` period aggregation (**5× fewer DB queries**), zero `queryForAll()` full-table scans, composite SQL indexes + HikariCP MySQL statement tuning, and FIFO-bounded caches for zero memory leaks over months of uptime
+- **Dual-GUI & Cross-Platform UI (Chest Menu + Minecraft Native Dialog + Bedrock Mobile Form):**
   - Supports **Chest Inventory Menu GUI** (`menus/bank-menu-config.yml` + existing history/card menus), **Minecraft Native Dialog GUI** (Paper/Purpur/Folia `1.21.7+` & `26.x` on Java `1.21.6+` clients via zero-NMS reflection — with clickable preset buttons and native text input fields), and **Bedrock Floodgate Forms** (`BankForm`, `ViewHistoryForm`, `NaptheForm`)
+  - **Bedrock / Mobile Copyable Transfer Info Form**: Automatically opens a pre-filled `CustomForm` with Bank Name (22 VN banks), Account Number (STK), Exact VND Amount, Transfer Description, QR checkout link, and Cancel toggle so phone players can tap & copy directly into banking apps (and re-open anytime from `/bank`)
+  - **Dynamic Pending Claim Button**: Automatically surfaces a **"🎁 Claim Pending Rewards (`/bank claim`)"** shortcut inside Chest Menu (`'G'` slot), Native Dialog, and Bedrock Form whenever the player has unclaimed rewards
   - Configurable default mode in `main-config.yml` via `gui-type`: `AUTO` (smart detection per client), `MENU` (classic Chest GUI), `DIALOG` (Native Dialog with automatic fallback to `MENU` on older servers/clients), or `CHAT`
   - Players can also explicitly pick their preferred UI anytime via `/bank menu`, `/bank dialog`, `/lichsunapthe [menu|dialog]`, or `/napthe [menu|dialog]`
+- **Cracked-Safe Friend Gifting (`/bank gift <player> <amount|bundleId>`):**
+  - Let players gift VND deposits or Bundles to friends via VietQR with exact-case/collision rejection, anti-typo confirmation UI (Bedrock `ModalForm`, Paper Native `Dialog`, or clickable MiniMessage chat), dual sender/recipient notifications, offline reward queueing, and buyer-IP Anti-Alt enforcement
 - **Direct VietQR Bundles Store (`bundles-config.yml`):**
   - Sell fixed-price bundles/packages (Starter Pack, Monthly VIP, Key Combos) directly via VietQR across Chest Menu, Native Dialog, and Bedrock Forms (`/bank goi` / `/bank bundle`)
   - Supports lifetime or rolling-window cooldown purchase limits (`max-purchases-per-player`, `cooldown-days`), bonus coins, optional base-coin stacking, and automatic fallback to standard coin conversion if a bundle is modified mid-payment
@@ -52,11 +58,11 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
   - **AuthGuard (`AuthMeReloaded`, `nLogin`, `OpeNLogin`)**: Zero-dependency reflection guard blocks unauthenticated players from all `/bank`, `/napthe`, `/lichsunapthe`, `/simppayadmin` commands, Chest Menus, Native Dialogs, and Bedrock Forms until `/login` completes
   - **Durable Offline / Pre-Login Reward Queue (`PendingRewardService` + `/bank claim`)**: Queues console reward commands (Bundles, First-Charge, Streaks, Personal Milestones, Coupons) in DB whenever a player is offline or hasn't finished AuthMe `/login` (preventing AuthMe's `protectInventoryBeforeLogin` from wiping purchased items!) and delivers them atomically (`WHERE delivered = false`) after login
   - **Anti-Alt IP Guard (Salted SHA-256)**: Optional per-IP purchase/usage limits (`max-purchases-per-ip` for Starter Bundles, `max-uses-per-ip` for Coupons, `max-first-charge-per-ip` for First-Charge), Creator same-name/same-IP self-referral blocking, and `exempt-ips` whitelist
-  - **Case-Safe Cracked Lookup & UUID Migration**: Exact-case priority lookup (rejects ambiguous `Steve` vs `steve` collisions on admin commands) + `/simppayadmin migrateuuid <old> <new>` to merge all payment logs, milestones, streak, bundles, coupons, and pending rewards across UUID changes (e.g. FastLogin cracked-to-premium)
+  - **Case-Safe Cracked Lookup & UUID Migration**: Exact-case priority lookup (rejects ambiguous `Steve` vs `steve` collisions on admin commands) + `/simppayadmin migrateuuid <old> <new>` to merge all payment logs, milestones, streak, bundles, coupons, pending rewards, and active pending orders across UUID changes (e.g. FastLogin cracked-to-premium)
   - **Sensitive Admin Command Lock**: Locks `fakebank`, `fakecard`, `deleteplayer`, `migrateuuid` (and optionally `reconcile`) to Console or exact-case `sensitive-admin-whitelist` with immediate Discord audit alerts
 - **Discord Webhook Notifications & Real-Money Audit Alerts (`discord-config.yml`):**
   - Sends clean Discord Embed receipts for successful banking/card deposits on a non-blocking bounded background queue (with strict Discord HTTPS host validation and HTTP 429/5xx retry)
-  - Supports an optional separate `audit-webhook-url` for admin-only `[SimpPay-Audit]` incident alerts (underpaid/overpaid transfers, `PlayerPoints.give` failures, invalid SePay API token, polling timeout, sensitive admin usage/blocks, and server shutdown with pending payments)
+  - Supports an optional separate `audit-webhook-url` for admin-only `[SimpPay-Audit]` incident alerts (underpaid/overpaid transfers, `PlayerPoints.give` failures, invalid SePay API token, polling timeout, sensitive admin usage/blocks, post-crash auto-recovery summaries, and server shutdown with pending payments)
 - **Flexible Milestones & Rewards:** Personal & server-wide cumulative milestones by all-time / daily / weekly / monthly / yearly periods with BossBar progress, plus first-charge rewards
 - **Recharge History & Leaderboards:** In-game history menus/dialogs and PlaceholderAPI integration
 
@@ -89,8 +95,10 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
 | `/bank menu` \| `/bank dialog` | Explicitly open Chest Menu GUI or Native Dialog GUI | `simppay.banking` | `true` |
 | `/bank goi [id]` (`/bank bundle`) | Browse or buy direct VietQR Bundles | `simppay.banking` | `true` |
 | `/bank code <code\|clear>` | Apply or clear a promo coupon or Creator referral code | `simppay.banking` | `true` |
+| `/bank gift <player> <amount\|bundleId>` | Gift a VietQR deposit or Bundle to another player (with anti-typo confirmation) | `simppay.banking` | `true` |
 | `/bank claim` (`/bank nhanqua`) | Claim queued offline / pre-login / full-inventory payment rewards | `simppay.banking` | `true` |
 | `/bank cancel` | Cancel your active banking session | `simppay.banking` | `true` |
+| `/bank help` (`/bank huongdan`) | Open the interactive clickable help menu with live rate, Happy Hour & status | `simppay.banking` | `true` |
 | `/lichsunapthe [menu\|dialog]` | View your personal recharge history (auto or chosen GUI) | `simppay.lichsunapthe` | `true` |
 | `/napthe [menu\|dialog]` | Open card recharge GUI (when `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
 | `/napthenhanh <serial> <pin> <amount> <telco>` | Quick card recharge (when `card-config.yml -> enabled: true`) | `simppay.napthenhanh` | `true` |
@@ -99,6 +107,7 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
 
 | Command | Description | Permission | Default |
 |---|---|---|---|
+| `/simppayadmin help` | View categorized interactive admin help menu with clickable shortcuts | `simppay.admin` | `op` |
 | `/simppayadmin reload` | Reload plugin configs, gateways (when idle), milestones, Happy Hour & network sync | `simppay.admin.reload` | `op` |
 | `/simppayadmin stats [dialog\|chat]` | View live revenue dashboard, top donors, bundle & coupon stats | `simppay.admin.stats` | `op` |
 | `/simppayadmin reconcile <refId\|orderCode> <player\|uuid> [amount]` | Verify a late/expired order directly with PayOS/SePay and credit safely | `simppay.admin.reconcile` | `op` |

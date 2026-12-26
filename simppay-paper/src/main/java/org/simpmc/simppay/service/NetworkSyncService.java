@@ -100,7 +100,7 @@ public class NetworkSyncService {
         if (counterDao == null) {
             return -1L;
         }
-        for (int attempt = 0; attempt < 25; attempt++) {
+        for (int attempt = 0; attempt < 64; attempt++) {
             try {
                 NetworkCounter existing = counterDao.queryForId(DB_ORDER_ID_KEY);
                 if (existing == null) {
@@ -124,6 +124,14 @@ public class NetworkSyncService {
                 }
             } catch (SQLException e) {
                 logWarning("[SimpPay-NetworkSync] DB order ID sequence error (attempt " + attempt + "): " + e.getMessage());
+            }
+            if (attempt >= 2) {
+                try {
+                    Thread.sleep(java.util.concurrent.ThreadLocalRandom.current().nextInt(1, Math.min(12, attempt + 2)));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
             }
         }
         return -1L;

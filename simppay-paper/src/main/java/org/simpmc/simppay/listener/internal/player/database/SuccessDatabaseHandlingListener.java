@@ -19,7 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class SuccessDatabaseHandlingListener implements Listener {
-    private final Set<UUID> persistedPayments = ConcurrentHashMap.newKeySet();
+    private final org.simpmc.simppay.util.BoundedConcurrentSet<UUID> persistedPayments = new org.simpmc.simppay.util.BoundedConcurrentSet<>(20_000);
 
     public SuccessDatabaseHandlingListener(SPPlugin plugin) {
         plugin.getServer().getPluginManager().registerEvents(this, plugin);

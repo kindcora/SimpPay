@@ -42,6 +42,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -71,10 +72,10 @@ public class SepayHandler implements PaymentHandler {
     private final Predicate<String> dbRefExistsCheck;
 
     private final ConcurrentHashMap<String, PendingOrder> pendingOrders = new ConcurrentHashMap<>();
-    private final Set<String> settledOrderCodes = ConcurrentHashMap.newKeySet();
-    private final Set<String> cancelledOrders = ConcurrentHashMap.newKeySet();
-    private final Set<String> claimedTransactionKeys = ConcurrentHashMap.newKeySet();
-    private final Set<String> underpaidAuditLogged = ConcurrentHashMap.newKeySet();
+    private final org.simpmc.simppay.util.BoundedConcurrentSet<String> settledOrderCodes = new org.simpmc.simppay.util.BoundedConcurrentSet<>(20_000);
+    private final org.simpmc.simppay.util.BoundedConcurrentSet<String> cancelledOrders = new org.simpmc.simppay.util.BoundedConcurrentSet<>(20_000);
+    private final org.simpmc.simppay.util.BoundedConcurrentSet<String> claimedTransactionKeys = new org.simpmc.simppay.util.BoundedConcurrentSet<>(20_000);
+    private final org.simpmc.simppay.util.BoundedConcurrentSet<String> underpaidAuditLogged = new org.simpmc.simppay.util.BoundedConcurrentSet<>(10_000);
 
     private final Object fetchLock = new Object();
     private volatile long lastFetchMillis = 0L;
@@ -170,9 +171,10 @@ public class SepayHandler implements PaymentHandler {
         }
 
         String checkoutUrl = buildQrImageUrl(config, expectedAmount, orderCode);
+        UUID qrRecipient = detail.isGift() ? detail.getGiftSenderUUID() : payment.getPlayerUUID();
         BankingData bankData = BankingData.builder()
                 .bin(bankBin)
-                .playerUUID(payment.getPlayerUUID())
+                .playerUUID(qrRecipient)
                 .desc(orderCode)
                 .amount(expectedAmount)
                 .url(checkoutUrl)
@@ -181,6 +183,15 @@ public class SepayHandler implements PaymentHandler {
                 .build();
 
         if (plugin != null) {
+            if (plugin.getPendingOrderRecoveryService() != null) {
+                plugin.getPendingOrderRecoveryService().recordPending(
+                        payment,
+                        "SEPAY",
+                        org.simpmc.simppay.service.PendingOrderRecoveryService.resolveCurrentServerId(),
+                        now,
+                        now + (timeoutSeconds * 1000L)
+                );
+            }
             plugin.getPaymentService().getPayments().putIfAbsent(payment.getPaymentID(), payment);
             plugin.getFoliaLib().getScheduler().runNextTick(task -> {
                 Bukkit.getPluginManager().callEvent(new PaymentQueueSuccessEvent(payment));
@@ -188,6 +199,19 @@ public class SepayHandler implements PaymentHandler {
             });
         }
         return PaymentStatus.PENDING;
+    }
+
+    /**
+     * Restores an in-flight SePay pending order into memory after a server crash or restart
+     * so normal polling preserves the exact original created/expiry timestamps.
+     */
+    public void restorePendingOrder(String orderCode, long expectedAmount, long createdAtMillis, long expiresAtMillis) {
+        if (isBlank(orderCode) || expectedAmount <= 0L) {
+            return;
+        }
+        String cleanCode = orderCode.trim();
+        cancelledOrders.remove(cleanCode);
+        pendingOrders.putIfAbsent(cleanCode, new PendingOrder(cleanCode, expectedAmount, createdAtMillis, expiresAtMillis));
     }
 
     @Override

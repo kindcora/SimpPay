@@ -22,9 +22,22 @@ import java.util.function.Supplier;
  * and per-player synchronization to prevent concurrent double-increments.
  */
 public class StreakService {
+    private static final int LOCK_STRIPES = 64;
     private final Dao<PlayerStreakPayment, UUID> streakDao;
     private final Supplier<StreakConfig> configSupplier;
-    private final ConcurrentHashMap<UUID, Object> playerLocks = new ConcurrentHashMap<>();
+    private final Object[] lockStripes = createLockStripes(LOCK_STRIPES);
+
+    private static Object[] createLockStripes(int count) {
+        Object[] arr = new Object[count];
+        for (int i = 0; i < count; i++) {
+            arr[i] = new Object();
+        }
+        return arr;
+    }
+
+    private Object lockFor(UUID playerUUID) {
+        return lockStripes[Math.floorMod(playerUUID.hashCode(), lockStripes.length)];
+    }
 
     public record StreakUpdateResult(
             boolean updated,
@@ -69,7 +82,7 @@ public class StreakService {
 
         ZoneId zone = config.resolveZoneId();
         LocalDate today = now.atZone(zone).toLocalDate();
-        Object lock = playerLocks.computeIfAbsent(playerUUID, ignored -> new Object());
+        Object lock = lockFor(playerUUID);
 
         synchronized (lock) {
             try {

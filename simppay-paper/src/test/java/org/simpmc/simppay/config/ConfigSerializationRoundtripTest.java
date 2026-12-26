@@ -94,13 +94,18 @@ class ConfigSerializationRoundtripTest {
         assertTrue(discord.notifyAuditAlerts);
 
         MainConfig main = roundtrip(MainConfig.class, tempDir.resolve("MainConfig.yml"), props);
+        assertFalse(main.debug, "MainConfig.debug should default to false in production");
         assertEquals(GuiType.AUTO, main.guiType);
 
         BankMenuConfig bankMenu = roundtrip(BankMenuConfig.class, tempDir.resolve("BankMenuConfig.yml"), props);
+        assertNotNull(bankMenu.infoItem);
         assertNotNull(bankMenu.amountItem);
         assertNotNull(bankMenu.customAmountItem);
         assertNotNull(bankMenu.bundleItem);
         assertNotNull(bankMenu.couponItem);
+        assertNotNull(bankMenu.claimItem);
+        assertTrue(bankMenu.layout.stream().anyMatch(row -> row.indexOf('I') >= 0), "BankMenuConfig layout should include 'I' live info slot");
+        assertTrue(bankMenu.layout.stream().anyMatch(row -> row.indexOf('G') >= 0), "BankMenuConfig layout should include 'G' claim slot");
 
         StreakConfig streak = roundtrip(StreakConfig.class, tempDir.resolve("StreakConfig.yml"), props);
         assertTrue(streak.enabled);

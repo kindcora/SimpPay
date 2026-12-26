@@ -19,7 +19,7 @@ public class BundlesConfig {
     public boolean enabled = true;
 
     @Comment("Tiêu đề giao diện Gói Nạp (Menu rương & Dialog)")
-    public String menuTitle = "<gradient:#F59E0B:#EF4444><bold>SimpPay</bold> <white>Gói Nạp Đặc Biệt";
+    public String menuTitle = "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#64748B>┃ <white>Gói Nạp Đặc Biệt";
 
     @Comment({
             "Danh sách các gói nạp trực tiếp bằng VietQR:",

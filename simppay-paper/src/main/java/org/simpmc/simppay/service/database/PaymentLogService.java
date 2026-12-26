@@ -271,6 +271,102 @@ public class PaymentLogService {
         }
     }
 
+    public record PeriodTotals(
+            long all,
+            long daily,
+            long weekly,
+            long monthly,
+            long yearly,
+            long bankAll,
+            long cardAll
+    ) {
+        public static final PeriodTotals ZERO = new PeriodTotals(0L, 0L, 0L, 0L, 0L, 0L, 0L);
+    }
+
+    /**
+     * Fetches all 5 period totals (all/daily/weekly/monthly/yearly) for one player in just 2 SQL queries
+     * (1 on {@code banking_payments} + 1 on {@code card_payments}) instead of 10 separate queries.
+     */
+    public PeriodTotals getPlayerAllPeriodTotals(SPPlayer player) {
+        if (player == null) {
+            return PeriodTotals.ZERO;
+        }
+        try {
+            long epoch = System.currentTimeMillis();
+            double[] bank = queryPeriodBuckets(bankDao.queryBuilder(), player, epoch);
+            double[] card = queryPeriodBuckets(cardDao.queryBuilder(), player, epoch);
+            return new PeriodTotals(
+                    (long) (bank[0] + card[0]),
+                    (long) (bank[1] + card[1]),
+                    (long) (bank[2] + card[2]),
+                    (long) (bank[3] + card[3]),
+                    (long) (bank[4] + card[4]),
+                    (long) bank[0],
+                    (long) card[0]
+            );
+        } catch (Exception e) {
+            e.printStackTrace();
+            return PeriodTotals.ZERO;
+        }
+    }
+
+    /**
+     * Fetches all server-wide period totals + bank/card breakdown in just 2 SQL queries instead of 10.
+     */
+    public PeriodTotals getServerAllPeriodTotals() {
+        try {
+            long epoch = System.currentTimeMillis();
+            double[] bank = queryPeriodBuckets(bankDao.queryBuilder(), null, epoch);
+            double[] card = queryPeriodBuckets(cardDao.queryBuilder(), null, epoch);
+            return new PeriodTotals(
+                    (long) (bank[0] + card[0]),
+                    (long) (bank[1] + card[1]),
+                    (long) (bank[2] + card[2]),
+                    (long) (bank[3] + card[3]),
+                    (long) (bank[4] + card[4]),
+                    (long) bank[0],
+                    (long) card[0]
+            );
+        } catch (Exception e) {
+            e.printStackTrace();
+            return PeriodTotals.ZERO;
+        }
+    }
+
+    private double[] queryPeriodBuckets(QueryBuilder<?, UUID> qb, SPPlayer player, long epoch) throws Exception {
+        long dStart = CalendarUtil.getFirstHourOfDay(epoch);
+        long dEnd = CalendarUtil.getLastHourOfDay(epoch);
+        long wStart = CalendarUtil.getFirstDayOfWeek(epoch);
+        long wEnd = CalendarUtil.getLastDayOfWeek(epoch);
+        long mStart = CalendarUtil.getFirstDayOfMonth(epoch);
+        long mEnd = CalendarUtil.getLastDayOfMonth(epoch);
+        long yStart = CalendarUtil.getFirstDayOfYear(epoch);
+        long yEnd = CalendarUtil.getLastDayOfYear(epoch);
+
+        qb.selectRaw(
+                "COALESCE(SUM(amount), 0)",
+                "COALESCE(SUM(CASE WHEN timestamp BETWEEN " + dStart + " AND " + dEnd + " THEN amount ELSE 0 END), 0)",
+                "COALESCE(SUM(CASE WHEN timestamp BETWEEN " + wStart + " AND " + wEnd + " THEN amount ELSE 0 END), 0)",
+                "COALESCE(SUM(CASE WHEN timestamp BETWEEN " + mStart + " AND " + mEnd + " THEN amount ELSE 0 END), 0)",
+                "COALESCE(SUM(CASE WHEN timestamp BETWEEN " + yStart + " AND " + yEnd + " THEN amount ELSE 0 END), 0)"
+        );
+        if (player != null) {
+            qb.where().eq("player_uuid", player);
+        }
+        double[] sums = new double[5];
+        try (GenericRawResults<String[]> results = qb.queryRaw()) {
+            String[] row = results.getFirstResult();
+            if (row != null) {
+                for (int i = 0; i < Math.min(5, row.length); i++) {
+                    if (row[i] != null && !row[i].isBlank()) {
+                        sums[i] = Double.parseDouble(row[i]);
+                    }
+                }
+            }
+        }
+        return sums;
+    }
+
     private long queryForServerAmount(long start, long end) throws Exception {
         QueryBuilder<BankingPayment, UUID> bankQb = bankDao.queryBuilder();
         bankQb.selectRaw("COALESCE(SUM(amount), 0)");
@@ -368,7 +464,8 @@ public class PaymentLogService {
 
     /**
      * Checks whether a banking ref_id already exists either as an exact match OR as a settled
-     * SePay audit key ({@code SEPAY:<orderCode>:<txKey>}). Prevents post-restart double reconciliation.
+     * SePay audit key ({@code SEPAY:<orderCode>:<txKey>}). Prevents post-restart double reconciliation
+     * while guarding against SQL {@code LIKE} wildcard characters ({@code %}, {@code _}).
      */
     public boolean existsBankingRefIdOrOrderPrefix(String refId) {
         if (refId == null || refId.isBlank()) {
@@ -378,12 +475,21 @@ public class PaymentLogService {
         if (existsBankingRefId(trimmed)) {
             return true;
         }
+        if (trimmed.startsWith("SEPAY:") || trimmed.contains("%") || trimmed.contains("_")) {
+            return false;
+        }
         try {
-            String prefix = "SEPAY:" + trimmed + ":%";
-            return bankDao.queryBuilder()
+            String exactPrefix = "SEPAY:" + trimmed + ":";
+            List<BankingPayment> matches = bankDao.queryBuilder()
                     .where()
-                    .like("ref_id", prefix)
-                    .countOf() > 0;
+                    .like("ref_id", exactPrefix + "%")
+                    .query();
+            for (BankingPayment bp : matches) {
+                if (bp != null && bp.getRefID() != null && bp.getRefID().startsWith(exactPrefix)) {
+                    return true;
+                }
+            }
+            return false;
         } catch (Exception e) {
             logSevere("Failed to check banking ref_id prefix existence for refId=" + trimmed + ": " + e.getMessage(), e);
             return false;

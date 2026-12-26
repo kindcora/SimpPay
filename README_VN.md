@@ -26,15 +26,21 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
   - Nạp thẻ cào (`/napthe`, `/napthenhanh`) mặc định tắt (`card/card-config.yml -> enabled: false`) và tự động hướng dẫn người chơi sang `/bank <số tiền>`
 - **Gia cố an toàn giao dịch tiền thật:**
   - Khóa kết toán nguyên tử (single-settlement) & chặn idempotency chống cộng trùng xu, chạy trùng lệnh hoặc ghi trùng DB
+  - **Tự động khôi phục đơn VietQR sau Crash / Restart (`active_pending_orders`)**: Lưu bền vững mọi đơn PayOS/SePay đang chờ vào database ngay khi tạo QR; khi server khởi động lại (kể cả sau `OOM` / `kill -9` hay restart định kỳ), plugin tự nối tiếp polling hoặc đối soát & trả xu/quà ngay lập tức (kèm bảo vệ lỗi mạng tạm thời & chống cộng trùng tuyệt đối)
   - Xác thực SePay 5 lớp: chỉ nhận tiền vào, khớp đúng STK/VA, khớp mã đơn có ranh giới ký tự (chống đụng `SP000001` với `SP0000010`), chặn giao dịch cũ theo giờ VN (GMT+7), chống dùng lại qua DB `ref_id`, chặn nạp thiếu, cộng đúng số tiền thật nếu nạp dư, và cache chung 2 giây tránh lỗi HTTP `429`
   - Xử lý an toàn trường hợp bấm `/bank cancel` ngay sau khi đã chuyển khoản (`PAID`): tự đối chiếu lại với PayOS/SePay và cộng xu thay vì hủy mất tiền
   - Giữ polling ổn định khi gặp lỗi mạng/HTTP tạm thời (`429`, `5xx`, `UNDERPAID`) hoặc khi người chơi thoát game đột ngột
   - Tính xu chính xác bằng `BigDecimal` (tránh sai số làm tròn dấu phẩy động)
-  - Khởi tạo bảng & index an toàn khi restart trên cả **H2** lẫn **MySQL 8+** (`mysql-params`), kèm log đối soát `[SimpPay-Audit]`
-- **Hỗ trợ cả 2 loại GUI Minecraft + Form Bedrock (Dual-GUI):**
+  - Khởi tạo bảng & index an toàn khi restart trên cả **H2** lẫn **MySQL 8+** (`mysql-params`), tắt log rác mặc định (`main-config.yml -> debug: false`), kèm log đối soát `[SimpPay-Audit]`
+  - **Chống Lạm Dụng & Tối Ưu Siêu Nhẹ (Zero Dupe / Zero Lag)**: Khóa mua Gói Nạp nguyên tử (chống TOCTOU đua luồng), đồng bộ hóa giới hạn IP Nạp Lần Đầu (kiểm tra cả IP người tặng `/bank gift`), giới hạn tốc độ lệnh chống spam HTTP `429`, chặn tuyệt đối tiêm thẻ MiniMessage/`<papi:...>`, hoàn tác hàng đợi quà chờ nếu ngắt kết nối đúng 1 tick, bảo vệ Anvil Native chống trộm item mẫu, gom 10 truy vấn SQL thành **2 truy vấn `CASE WHEN` (giảm 5× tải DB)**, loại bỏ hoàn toàn `queryForAll()` quét toàn bảng, thêm composite index + tinh chỉnh HikariCP MySQL, và bộ nhớ đệm giới hạn FIFO không rò rỉ RAM khi chạy nhiều tháng liên tục
+- **Hỗ trợ cả 2 loại GUI Minecraft + Form Bedrock Mobile (Dual-GUI):**
   - Hỗ trợ song song **GUI Menu rương truyền thống** (`menus/bank-menu-config.yml` + các menu lịch sử/thẻ cào), **GUI Dialog mới của Minecraft** (chạy native trên Paper/Purpur/Folia `1.21.7+` & `26.x` cho client Java `1.21.6+`, tích hợp nút chọn mệnh giá + ô nhập số tiền trực tiếp, không phụ thuộc NMS), và **Form Floodgate cho Bedrock** (`BankForm`, `ViewHistoryForm`, `NaptheForm`)
+  - **Form sao chép thông tin chuyển khoản cho Bedrock / Điện thoại**: Tự động mở `CustomForm` điền sẵn Tên ngân hàng (22 ngân hàng VN), Số tài khoản (STK), Số tiền chính xác, Nội dung chuyển khoản, Link QR và nút Hủy đơn để người chơi điện thoại chạm-là-copy dán thẳng sang App ngân hàng (mở lại bất cứ lúc nào qua `/bank`)
+  - **Nút "🎁 Nhận Quà Chờ (`/bank claim`)" động trên cả 3 GUI**: Tự động hiện trong Chest Menu (ô `'G'`), Paper Native Dialog và Bedrock Form ngay khi người chơi có phần thưởng chưa nhận
   - Tùy chỉnh chế độ mặc định trong `main-config.yml -> gui-type`: `AUTO` (tự động chọn đẹp nhất theo client), `MENU` (luôn mở Menu rương), `DIALOG` (ưu tiên Dialog mới, tự lùi về `MENU` nếu server/client bản cũ chưa hỗ trợ), hoặc `CHAT`
   - Người chơi có thể chọn nhanh loại giao diện bất kỳ lúc nào qua `/bank menu`, `/bank dialog`, `/lichsunapthe [menu|dialog]`, `/napthe [menu|dialog]`
+- **Tặng quà nạp tiền an toàn cho Server Crack (`/bank gift <tên> <số_tiền|id_gói>`):**
+  - Cho phép nạp xu hoặc mua Gói Nạp tặng bạn bè qua VietQR kèm kiểm tra chính xác hoa/thường & chống trùng tên nick crack, hộp thoại xác nhận chống gõ nhầm (Bedrock `ModalForm`, Paper Native `Dialog`, hoặc nút bấm chat), thông báo 2 chiều cho cả người tặng lẫn người nhận, hàng đợi offline và áp dụng Anti-Alt theo IP người mua
 - **Cửa hàng Gói Nạp trực tiếp (`bundles-config.yml`):**
   - Mở bán các gói nạp cố định (Gói Tân Thủ, VIP Tháng, Combo Key...) trực tiếp bằng VietQR trên cả Menu rương, Native Dialog và Form Bedrock (`/bank goi` / `/bank bundle`)
   - Hỗ trợ giới hạn số lần mua trọn đời hoặc theo chu kỳ ngày (`cooldown-days`), tặng kèm xu + chạy lệnh thưởng, và tự động dự phòng quy đổi xu thường nếu gói bị tắt giữa chừng để không bao giờ mất tiền
@@ -52,11 +58,11 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
   - **Chặn người chơi chưa `/login` (`AuthMeReloaded`, `nLogin`, `OpeNLogin`)**: Tự động nhận diện plugin đăng nhập qua reflection (không cần cài dependency cứng) và chặn toàn bộ lệnh `/bank`, `/napthe`, `/lichsunapthe`, `/simppayadmin`, GUI Menu, Native Dialog và Form Bedrock cho tới khi đăng nhập thành công
   - **Hàng đợi nhận thưởng bền vững khi Offline / chưa `/login` (`PendingRewardService` + `/bank claim`)**: Tự động lưu lệnh trao vật phẩm/key/gói (Gói Nạp, Nạp Lần Đầu, Streak, Mốc nạp, Coupon) vào database nếu khách offline hoặc đang chờ `/login` AuthMe (chống lỗi `protectInventoryBeforeLogin` xóa sạch đồ vừa mua bằng tiền thật!), và tự trả thưởng nguyên tử (`WHERE delivered = false`) ngay sau khi đăng nhập
   - **Chống farm nick clone theo IP băm SHA-256 (`Anti-Alt IP Guard`)**: Hỗ trợ giới hạn lượt mua/dùng theo IP (`max-purchases-per-ip` cho Gói Tân Thủ, `max-uses-per-ip` cho Coupon, `max-first-charge-per-ip` cho Nạp lần đầu), chặn Creator tạo nick phụ cùng IP tự cày hoa hồng, và danh sách miễn trừ `exempt-ips`
-  - **Chống lệch hoa/thường tên & Gộp dữ liệu UUID**: Ưu tiên khớp chính xác hoa/thường và từ chối đoán bừa khi DB có cả `Steve` lẫn `steve`, kèm lệnh `/simppayadmin migrateuuid <cũ> <mới>` di chuyển toàn bộ lịch sử nạp, mốc nạp, streak, gói nạp, coupon & quà chờ sang UUID mới (rất hữu ích khi khách lên bản quyền / FastLogin)
+  - **Chống lệch hoa/thường tên & Gộp dữ liệu UUID**: Ưu tiên khớp chính xác hoa/thường và từ chối đoán bừa khi DB có cả `Steve` lẫn `steve`, kèm lệnh `/simppayadmin migrateuuid <cũ> <mới>` di chuyển toàn bộ lịch sử nạp, mốc nạp, streak, gói nạp, coupon, quà chờ & đơn đang khôi phục sang UUID mới (rất hữu ích khi khách lên bản quyền / FastLogin)
   - **Khóa lệnh Admin nhạy cảm chống lộ mật khẩu / hack OP**: Khóa `fakebank`, `fakecard`, `deleteplayer`, `migrateuuid` (và tùy chọn `reconcile`) chỉ chạy từ Console hoặc danh sách `sensitive-admin-whitelist` khớp chính xác hoa/thường, kèm cảnh báo đỏ tức thì lên Discord Webhook
 - **Thông báo Discord Webhook & Cảnh báo sự cố tiền thật (`discord-config.yml`):**
   - Gửi Embed biên lai nạp tiền thành công về Discord qua hàng đợi chạy nền bất đồng bộ (kiểm tra chặt domain HTTPS của Discord, tự retry khi gặp HTTP 429/5xx, không ảnh hưởng TPS)
-  - Hỗ trợ kênh `audit-webhook-url` riêng cho Admin nhận cảnh báo `[SimpPay-Audit]` (nạp thiếu/nạp dư, lỗi cộng xu `PlayerPoints`, sai API token SePay, quá hạn polling, chạy/chặn lệnh admin nhạy cảm, tắt server khi còn đơn đang chờ)
+  - Hỗ trợ kênh `audit-webhook-url` riêng cho Admin nhận cảnh báo `[SimpPay-Audit]` (nạp thiếu/nạp dư, lỗi cộng xu `PlayerPoints`, sai API token SePay, quá hạn polling, chạy/chặn lệnh admin nhạy cảm, báo cáo tự khôi phục đơn sau crash/restart, tắt server khi còn đơn đang chờ)
 - **Mốc nạp & thưởng nạp lần đầu:** Mốc nạp cá nhân và toàn server theo toàn thời gian / ngày / tuần / tháng / năm có BossBar theo dõi tiến độ
 - **Lịch sử nạp & Bảng xếp hạng:** Menu/Dialog xem lịch sử nạp và đầy đủ PlaceholderAPI
 
@@ -89,8 +95,10 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 | `/bank menu` \| `/bank dialog` | Mở trực tiếp giao diện Menu rương hoặc giao diện Dialog mới | `simppay.banking` | `true` |
 | `/bank goi [id]` (`/bank bundle`) | Mở Cửa hàng Gói Nạp hoặc mua trực tiếp gói theo ID | `simppay.banking` | `true` |
 | `/bank code <mã\|clear>` | Áp dụng hoặc gỡ mã khuyến mãi / mã ủng hộ Creator | `simppay.banking` | `true` |
+| `/bank gift <tên> <số_tiền\|id_gói>` | Nạp xu hoặc mua Gói Nạp tặng bạn bè qua VietQR (có xác nhận chống gõ nhầm) | `simppay.banking` | `true` |
 | `/bank claim` (`/bank nhanqua`) | Nhận các phần thưởng nạp tiền đang chờ (khi offline / chưa login / đầy túi) | `simppay.banking` | `true` |
 | `/bank cancel` | Hủy phiên chuyển khoản ngân hàng đang chờ | `simppay.banking` | `true` |
+| `/bank help` (`/bank huongdan`) | Mở bảng hướng dẫn lệnh bấm-trực-tiếp kèm tỷ lệ, Giờ Vàng & trạng thái | `simppay.banking` | `true` |
 | `/lichsunapthe [menu\|dialog]` | Xem lịch sử nạp của bản thân (tự động hoặc chọn loại GUI) | `simppay.lichsunapthe` | `true` |
 | `/napthe [menu\|dialog]` | Mở giao diện nạp thẻ (chỉ khi bật `card-config.yml -> enabled: true`) | `simppay.napthe` | `true` |
 | `/napthenhanh <serial> <pin> <mệnh giá> <nhà mạng>` | Nạp thẻ nhanh (chỉ khi bật `card-config.yml -> enabled: true`) | `simppay.napthenhanh` | `true` |
@@ -99,6 +107,7 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 
 | Lệnh | Chức năng | Permission | Mặc định |
 |---|---|---|---|
+| `/simppayadmin help` | Xem bảng hướng dẫn lệnh quản trị phân nhóm có nút bấm nhanh | `simppay.admin` | `op` |
 | `/simppayadmin reload` | Tải lại cấu hình, cổng thanh toán (khi không có đơn chờ), mốc nạp, Happy Hour & network sync | `simppay.admin.reload` | `op` |
 | `/simppayadmin stats [dialog\|chat]` | Xem bảng thống kê doanh thu, top nạp, gói nạp & lượt dùng mã | `simppay.admin.stats` | `op` |
 | `/simppayadmin reconcile <refId\|orderCode> <tên\|uuid> [số tiền]` | Truy vấn trực tiếp PayOS/SePay đối soát & bù đơn quá hạn (chặn cộng trùng) | `simppay.admin.reconcile` | `op` |

@@ -43,6 +43,8 @@ public class Database {
     private final Dao<NetworkCounter, String> networkCounterDao;
     @Getter
     private final Dao<PendingReward, UUID> pendingRewardDao;
+    @Getter
+    private final Dao<ActivePendingOrder, UUID> activePendingOrderDao;
 
     public Database(DatabaseSettings db) throws SQLException {
         this(db, SPPlugin.getInstance() != null ? SPPlugin.getInstance().getDataFolder() : new File("."));
@@ -78,10 +80,16 @@ public class Database {
             jdbcUrl = "jdbc:mysql://" + host + ":" + port + "/" + dbName + "?" + params;
             driverClassName = "com.mysql.cj.jdbc.Driver";
 
-            // Additional MySQL-specific HikariCP settings
+            // Additional MySQL-specific HikariCP settings for minimal latency & CPU overhead
             config.addDataSourceProperty("cachePrepStmts", "true");
             config.addDataSourceProperty("prepStmtCacheSize", "250");
             config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+            config.addDataSourceProperty("useServerPrepStmts", "true");
+            config.addDataSourceProperty("rewriteBatchedStatements", "true");
+            config.addDataSourceProperty("cacheResultSetMetadata", "true");
+            config.addDataSourceProperty("cacheServerConfiguration", "true");
+            config.addDataSourceProperty("elideSetAutoCommits", "true");
+            config.addDataSourceProperty("maintainTimeStats", "false");
         } else if (dbType.equalsIgnoreCase("h2")) {
             if (h2DataFolder != null && !h2DataFolder.exists()) {
                 h2DataFolder.mkdirs();
@@ -93,6 +101,7 @@ public class Database {
             throw new RuntimeException("Unsupported database type: " + dbType);
         }
 
+        config.setPoolName("SimpPay-HikariPool");
         config.setJdbcUrl(jdbcUrl);
         config.setDriverClassName(driverClassName);
         config.setUsername(username);
@@ -119,18 +128,21 @@ public class Database {
             TableUtils.createTableIfNotExists(connectionSource, DistributedSessionLock.class);
             TableUtils.createTableIfNotExists(connectionSource, NetworkCounter.class);
             TableUtils.createTableIfNotExists(connectionSource, PendingReward.class);
+            TableUtils.createTableIfNotExists(connectionSource, ActivePendingOrder.class);
 
             // Idempotent schema upgrades for existing v1.0-v1.5 databases (H2 and MySQL 8+)
             ensureColumn("players", "last_ip_hash", "VARCHAR(64)");
             ensureColumn("bundle_purchases", "ip_hash", "VARCHAR(64)");
             ensureColumn("coupon_usages", "ip_hash", "VARCHAR(64)");
 
-            // Idempotently create performance indexes (safe across H2 and MySQL restarts)
+            // Idempotently create performance & composite indexes (safe across H2 and MySQL restarts)
             ensureIndex("banking_payments", "idx_banking_payments_player_uuid", "player_uuid");
             ensureIndex("banking_payments", "idx_banking_payments_timestamp", "timestamp");
+            ensureIndex("banking_payments", "idx_banking_payments_player_ts", "player_uuid, timestamp");
             ensureIndex("banking_payments", "idx_banking_payments_ref_id", "ref_id");
             ensureIndex("card_payments", "idx_card_payments_player_uuid", "player_uuid");
             ensureIndex("card_payments", "idx_card_payments_timestamp", "timestamp");
+            ensureIndex("card_payments", "idx_card_payments_player_ts", "player_uuid, timestamp");
             ensureIndex("coupon_usages", "idx_coupon_usages_code", "code");
             ensureIndex("coupon_usages", "idx_coupon_usages_creator", "creator_name");
             ensureIndex("coupon_usages", "idx_coupon_usages_player_uuid", "player_uuid");
@@ -140,6 +152,10 @@ public class Database {
             ensureIndex("bundle_purchases", "idx_bundle_purchases_ip_hash", "ip_hash");
             ensureIndex("pending_rewards", "idx_pending_rewards_player_uuid", "player_uuid");
             ensureIndex("pending_rewards", "idx_pending_rewards_delivered", "delivered");
+            ensureIndex("pending_rewards", "idx_pending_rewards_player_deliv", "player_uuid, delivered");
+            ensureIndex("active_pending_orders", "idx_active_pending_orders_status", "status");
+            ensureIndex("active_pending_orders", "idx_active_pending_orders_server", "server_id");
+            ensureIndex("active_pending_orders", "idx_active_pending_orders_srv_st", "server_id, status");
 
             // Create the DAOs
             playerDao = DaoManager.createDao(connectionSource, SPPlayer.class);
@@ -152,6 +168,7 @@ public class Database {
             sessionLockDao = DaoManager.createDao(connectionSource, DistributedSessionLock.class);
             networkCounterDao = DaoManager.createDao(connectionSource, NetworkCounter.class);
             pendingRewardDao = DaoManager.createDao(connectionSource, PendingReward.class);
+            activePendingOrderDao = DaoManager.createDao(connectionSource, ActivePendingOrder.class);
         } catch (SQLException | RuntimeException e) {
             dataSource.close();
             throw e;

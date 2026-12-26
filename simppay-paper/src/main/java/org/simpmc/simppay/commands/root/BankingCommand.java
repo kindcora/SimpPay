@@ -62,6 +62,10 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
 
         String arg0 = args[0].toLowerCase(Locale.ROOT);
         switch (arg0) {
+            case "help", "?", "huongdan" -> {
+                org.simpmc.simppay.util.HelpFormatter.sendPlayerHelp(player, label);
+                return true;
+            }
             case "cancel" -> {
                 CancelCommand.execute(player);
                 return true;
@@ -70,6 +74,12 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                 SPPlugin plugin = SPPlugin.getInstance();
                 if (plugin == null || plugin.getPendingRewardService() == null) {
                     MessageUtil.sendMessage(player, "<color:#ff5555>Hệ thống nhận thưởng chưa sẵn sàng!");
+                    return true;
+                }
+                long waitMs = org.simpmc.simppay.util.CommandRateLimiter.tryAcquire(player.getUniqueId(), "bank:claim", 3_000L);
+                if (waitMs > 0L) {
+                    long sec = Math.max(1L, (waitMs + 999L) / 1000L);
+                    MessageUtil.sendMessage(player, "<yellow>Vui lòng đợi <white>" + sec + " giây <yellow>trước khi bấm nhận quà lại!");
                     return true;
                 }
                 plugin.getPendingRewardService().tryDeliverForPlayer(player, true);
@@ -121,6 +131,15 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                     return true;
                 }
                 applyCouponCode(player, args[1]);
+                return true;
+            }
+            case "gift", "tang" -> {
+                if (args.length < 3) {
+                    MessageUtil.sendMessage(player, "<gray>Cách dùng: <white>/" + label + " gift <tên_người_nhận> <số_tiền|id_gói>");
+                    return true;
+                }
+                boolean confirmed = args.length >= 4 && "confirm".equalsIgnoreCase(args[3]);
+                initiateGiftCommand(player, label, args[1], args[2], confirmed);
                 return true;
             }
             default -> {
@@ -214,6 +233,12 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
         }
 
         UUID playerUUID = player.getUniqueId();
+        long waitMs = org.simpmc.simppay.util.CommandRateLimiter.tryAcquire(playerUUID, "bank:code", 3_000L);
+        if (waitMs > 0L) {
+            long sec = Math.max(1L, (waitMs + 999L) / 1000L);
+            MessageUtil.sendMessage(player, "<yellow>Vui lòng đợi <white>" + sec + " giây <yellow>trước khi thử nhập mã lại!");
+            return;
+        }
         String playerName = player.getName();
         String playerIpHash = org.simpmc.simppay.util.IpSecurityUtil.resolveTrackedIpHash(player);
         plugin.getFoliaLib().getScheduler().runAsync(task -> {
@@ -257,20 +282,7 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
     }
 
     private static void sendBankUsage(Player player, String label) {
-        MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
-        BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
-        CoinsConfig coinsConfig = ConfigManager.getInstance().getConfig(CoinsConfig.class);
-        long minBanking = bankingConfig != null ? Math.max(1000L, bankingConfig.minBanking) : 10_000L;
-        double rate = coinsConfig != null ? coinsConfig.getEffectiveBankRatePer1000() : 1.0;
-        String rateStr = BigDecimal.valueOf(rate).stripTrailingZeros().toPlainString();
-        String template = messageConfig != null && messageConfig.bankUsageInfo != null && !messageConfig.bankUsageInfo.isBlank()
-                ? messageConfig.bankUsageInfo
-                : "<color:#E7EE88>Cách nạp VietQR: <white>/<label> <số tiền|menu|dialog|goi|code|claim|cancel> <gray>(Tối thiểu <white><min>đ<gray>, tỷ lệ: <green>1.000đ = <rate> xu<gray>)";
-        String usage = template
-                .replace("<label>", label != null ? label : "bank")
-                .replace("<min>", String.format("%,d", minBanking))
-                .replace("<rate>", rateStr);
-        MessageUtil.sendMessage(player, usage);
+        org.simpmc.simppay.util.HelpFormatter.sendPlayerHelp(player, label);
     }
 
     public static void initiateDepositFromInput(Player player, String rawAmount) {
@@ -312,7 +324,7 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             playSound(player, messageConfig, PaymentStatus.FAILED);
             return;
         }
-        dispatchDepositOrder(player, amount, null);
+        dispatchDepositOrder(player, null, null, amount, null);
     }
 
     public static void initiateBundlePurchase(Player player, String bundleId) {
@@ -327,23 +339,236 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             openBundlesGui(player, null);
             return;
         }
-        dispatchDepositOrder(player, 0L, bundleId.trim());
+        dispatchDepositOrder(player, null, null, 0L, bundleId.trim());
     }
 
-    private static void dispatchDepositOrder(Player player, long rawAmount, String requestedBundleId) {
+    /**
+     * Cracked-server safe friend gifting: validates exact recipient (rejects typos & case collisions),
+     * validates amount or bundle, and requires explicit confirmation (Bedrock ModalForm / Native Dialog / clickable chat)
+     * before generating a real-money VietQR code.
+     */
+    public static void initiateGiftCommand(Player sender, String label, String rawRecipient, String amountOrBundle, boolean confirmed) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(sender)) {
+            return;
+        }
         SPPlugin plugin = SPPlugin.getInstance();
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
-        UUID playerUUID = player.getUniqueId();
-        String playerName = player.getName();
-        String playerIpHash = org.simpmc.simppay.util.IpSecurityUtil.resolveTrackedIpHash(player);
-        UUID paymentUUID = UUID.randomUUID();
+        BankingConfig bankingConfig = ConfigManager.getInstance().getConfig(BankingConfig.class);
+        if (plugin == null || plugin.getDatabaseService() == null) {
+            return;
+        }
+        if (!confirmed) {
+            long waitMs = org.simpmc.simppay.util.CommandRateLimiter.tryAcquire(sender.getUniqueId(), "bank:gift", 3_000L);
+            if (waitMs > 0L) {
+                long sec = Math.max(1L, (waitMs + 999L) / 1000L);
+                MessageUtil.sendMessage(sender, "<yellow>Vui lòng đợi <white>" + sec + " giây <yellow>trước khi thực hiện lệnh tặng quà tiếp!");
+                return;
+            }
+        }
 
-        UUID existingSession = plugin.getPaymentService().getPlayerBankingSessionPayment().putIfAbsent(playerUUID, paymentUUID);
-        if (existingSession != null) {
-            MessageUtil.sendMessage(player, messageConfig.existBankingSession);
-            byte[] qrMap = plugin.getPaymentService().getPlayerBankQRCode().get(playerUUID);
+        // Determine whether amountOrBundle is a numeric VND deposit or a Bundle ID
+        long parsedAmount = 0L;
+        String parsedBundleId = null;
+        String summaryLabel;
+        String cleanTarget = amountOrBundle != null ? amountOrBundle.trim() : "";
+
+        boolean numeric = cleanTarget.matches("\\d+");
+        if (numeric) {
+            long minBanking = bankingConfig != null ? Math.max(1000L, bankingConfig.minBanking) : 10_000L;
+            long configuredMax = bankingConfig != null && bankingConfig.maxBanking > 0L ? bankingConfig.maxBanking : 500_000_000L;
+            long maxBanking = Math.max(minBanking, Math.min(500_000_000L, configuredMax));
+            try {
+                parsedAmount = Long.parseLong(cleanTarget);
+            } catch (NumberFormatException e) {
+                MessageUtil.sendMessage(sender, messageConfig.invalidAmount.replace("{amount}", String.valueOf(minBanking)));
+                playSound(sender, messageConfig, PaymentStatus.FAILED);
+                return;
+            }
+            if (parsedAmount < minBanking || parsedAmount > maxBanking) {
+                MessageUtil.sendMessage(sender, messageConfig.invalidAmount.replace("{amount}", String.valueOf(minBanking)));
+                playSound(sender, messageConfig, PaymentStatus.FAILED);
+                return;
+            }
+            if (parsedAmount % 1000 != 0) {
+                MessageUtil.sendMessage(sender, messageConfig.mustDivisibleBy1000);
+                playSound(sender, messageConfig, PaymentStatus.FAILED);
+                return;
+            }
+            CoinsConfig cc = ConfigManager.getInstance().getConfig(CoinsConfig.class);
+            long coins = cc != null ? cc.calculateBankCoins(parsedAmount) : parsedAmount / 1000L;
+            summaryLabel = String.format("%,dđ (+%,d xu)", parsedAmount, coins);
+        } else {
+            if (plugin.getBundleService() == null || !plugin.getBundleService().isEnabled()) {
+                MessageUtil.sendMessage(sender, "<color:#ff5555>Số tiền không hợp lệ và Cửa hàng Gói Nạp đang tắt!");
+                return;
+            }
+            org.simpmc.simppay.config.types.BundlesConfig.BundleEntry bundle = plugin.getBundleService().findEnabledBundle(cleanTarget);
+            if (bundle == null) {
+                MessageUtil.sendMessage(sender, "<color:#ff5555>Không tìm thấy gói nạp <white>" + MessageUtil.escapeUserInput(cleanTarget)
+                        + " <color:#ff5555>(hoặc nhập số tiền VND chia hết cho 1.000đ)!");
+                playSound(sender, messageConfig, PaymentStatus.FAILED);
+                return;
+            }
+            parsedBundleId = cleanTarget;
+            parsedAmount = bundle.getPriceVnd();
+            String cleanName = bundle.getDisplayName() != null ? bundle.getDisplayName().replaceAll("<[^>]+>", "") : cleanTarget;
+            summaryLabel = cleanName + " (" + String.format("%,dđ", bundle.getPriceVnd()) + ")";
+        }
+
+        final long finalGiftAmount = parsedAmount;
+        final String finalGiftBundleId = parsedBundleId;
+        final String finalSummaryLabel = summaryLabel;
+        final String finalLabel = label != null ? label : "bank";
+        final String safeRawRecipient = MessageUtil.escapeUserInput(rawRecipient);
+
+        plugin.getFoliaLib().getScheduler().runAsync(task -> {
+            UUID recipientUuid = null;
+            String recipientName = null;
+
+            Player online = org.bukkit.Bukkit.getPlayerExact(rawRecipient);
+            if (online != null && online.getName().equals(rawRecipient)) {
+                recipientUuid = online.getUniqueId();
+                recipientName = online.getName();
+            } else {
+                org.simpmc.simppay.service.database.PlayerService.PlayerLookupResult lookup =
+                        plugin.getDatabaseService().getPlayerService().findByNameOrUuid(rawRecipient);
+                if (lookup.ambiguous()) {
+                    MessageUtil.sendMessage(sender.getUniqueId(), "<color:#ff5555>CẢNH BÁO TRÙNG TÊN KHÁC HOA/THƯỜNG: Có "
+                            + lookup.candidates().size() + " tài khoản trùng với <white>" + safeRawRecipient
+                            + "<color:#ff5555>. Hãy gõ ĐÚNG hoa/thường để tránh tặng nhầm nick:");
+                    for (org.simpmc.simppay.database.entities.SPPlayer c : lookup.candidates()) {
+                        MessageUtil.sendMessage(sender.getUniqueId(), "<gray> - <yellow>" + MessageUtil.escapeUserInput(c.getName()) + " <dark_gray>(" + c.getUuid() + ")");
+                    }
+                    return;
+                }
+                if (lookup.player() != null) {
+                    recipientUuid = lookup.player().getUuid();
+                    recipientName = lookup.player().getName();
+                } else if (online != null) {
+                    recipientUuid = online.getUniqueId();
+                    recipientName = online.getName();
+                }
+            }
+
+            if (recipientUuid == null || recipientName == null) {
+                MessageUtil.sendMessage(sender.getUniqueId(), "<color:#ff5555>Không tìm thấy người chơi <white>" + safeRawRecipient
+                        + " <color:#ff5555>trên server! Kiểm tra lại chính tả tên trước khi tặng quà.");
+                playSound(sender.getUniqueId(), messageConfig, PaymentStatus.FAILED);
+                return;
+            }
+            if (recipientUuid.equals(sender.getUniqueId())) {
+                MessageUtil.sendMessage(sender.getUniqueId(), "<yellow>Bạn không cần tự tặng cho chính mình — hãy dùng <white>/"
+                        + finalLabel + " " + MessageUtil.escapeUserInput(cleanTarget) + " <yellow>trực tiếp!");
+                return;
+            }
+
+            if (confirmed) {
+                executeConfirmedGift(sender, recipientUuid, recipientName, finalGiftAmount, finalGiftBundleId);
+                return;
+            }
+
+            final UUID finalRecipientUuid = recipientUuid;
+            final String finalRecipientName = recipientName;
+            plugin.getFoliaLib().getScheduler().runAtEntity(sender, entityTask -> {
+                if (!sender.isOnline()) {
+                    return;
+                }
+                MainConfig mainConfig = ConfigManager.getInstance().getConfig(MainConfig.class);
+                GuiType configured = mainConfig != null && mainConfig.guiType != null ? mainConfig.guiType : GuiType.AUTO;
+                PaperDialogSupport.ResolvedGuiMode mode = PaperDialogSupport.resolveForPlayer(sender, configured, false);
+
+                if (mode == PaperDialogSupport.ResolvedGuiMode.BEDROCK_FORM) {
+                    try {
+                        Class<?> bankFormClass = Class.forName("org.simpmc.simppay.forms.BankForm");
+                        Object modal = bankFormClass.getMethod(
+                                "getGiftConfirmForm", Player.class, UUID.class, String.class, long.class, String.class, String.class)
+                                .invoke(null, sender, finalRecipientUuid, finalRecipientName, finalGiftAmount, finalGiftBundleId, finalSummaryLabel);
+                        Class<?> floodgateUtilClass = Class.forName("org.simpmc.simppay.util.FloodgateUtil");
+                        floodgateUtilClass.getMethod("sendForm", UUID.class, Object.class)
+                                .invoke(null, sender.getUniqueId(), modal);
+                        return;
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (mode == PaperDialogSupport.ResolvedGuiMode.DIALOG
+                        && BankDialog.openGiftConfirmDialog(sender, finalRecipientUuid, finalRecipientName, finalGiftAmount, finalGiftBundleId, finalSummaryLabel)) {
+                    return;
+                }
+                String safeRecipient = MessageUtil.escapeUserInput(finalRecipientName);
+                String safeTarget = MessageUtil.escapeUserInput(cleanTarget);
+                String confirmCmd = "/" + finalLabel + " gift " + finalRecipientName + " " + cleanTarget + " confirm";
+                MessageUtil.sendMessage(sender, "<gold><bold>🎁 XÁC NHẬN TẶNG QUÀ NẠP TIỀN:</bold>");
+                MessageUtil.sendMessage(sender, "<gray> • Người nhận: <yellow><bold>" + safeRecipient + "</bold> <dark_gray>(" + finalRecipientUuid + ")");
+                MessageUtil.sendMessage(sender, "<gray> • Nội dung tặng: <green><bold>" + finalSummaryLabel);
+                MessageUtil.sendMessage(sender, "<green><bold><click:run_command:'" + confirmCmd
+                        + "'><hover:show_text:'<green>Bấm để xác nhận tạo mã VietQR tặng " + safeRecipient
+                        + "'>[✔ BẤM ĐÂY ĐỂ XÁC NHẬN TẠO MÃ VIETQR]</hover></click></bold> <gray>(hoặc gõ <white>/" + finalLabel + " gift " + safeRecipient + " " + safeTarget + " confirm<gray>)");
+            });
+        });
+    }
+
+    public static void executeConfirmedGift(Player buyer, UUID recipientUuid, String recipientName, long amountVnd, String bundleId) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(buyer)) {
+            return;
+        }
+        if (buyer == null || recipientUuid == null || recipientUuid.equals(buyer.getUniqueId())) {
+            return;
+        }
+        dispatchDepositOrder(buyer, recipientUuid, recipientName, bundleId != null ? 0L : amountVnd, bundleId);
+    }
+
+    private static void dispatchDepositOrder(
+            Player buyer,
+            UUID giftRecipientUUID,
+            String giftRecipientName,
+            long rawAmount,
+            String requestedBundleId
+    ) {
+        SPPlugin plugin = SPPlugin.getInstance();
+        MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
+        UUID buyerUUID = buyer.getUniqueId();
+        String buyerName = buyer.getName();
+        String buyerIpHash = org.simpmc.simppay.util.IpSecurityUtil.resolveTrackedIpHash(buyer);
+        boolean isGift = giftRecipientUUID != null && !giftRecipientUUID.equals(buyerUUID);
+        UUID beneficiaryUUID = isGift ? giftRecipientUUID : buyerUUID;
+
+        // If player already has an active session, re-show their QR/Bedrock form immediately without rate-limiting
+        if (plugin.getPaymentService().getPlayerBankingSessionPayment().containsKey(buyerUUID)) {
+            MessageUtil.sendMessage(buyer, messageConfig.existBankingSession);
+            byte[] qrMap = plugin.getPaymentService().getPlayerBankQRCode().get(buyerUUID);
             if (qrMap != null) {
-                MapQR.sendPacketQRMap(qrMap, player);
+                MapQR.sendPacketQRMap(qrMap, buyer);
+            }
+            org.simpmc.simppay.handler.banking.data.BankingData activeData =
+                    plugin.getPaymentService().getPlayerActiveBankingData().get(buyerUUID);
+            if (activeData != null && plugin.isFloodgateEnabled()) {
+                org.simpmc.simppay.listener.internal.player.BankPromptListener
+                        .openBedrockTransferFormIfApplicable(plugin, buyer, activeData);
+            }
+            return;
+        }
+
+        // Anti-spam / Gateway API protection: 5s cooldown between NEW VietQR order creations per player
+        long waitMs = org.simpmc.simppay.util.CommandRateLimiter.tryAcquire(buyerUUID, "bank:create", 5_000L);
+        if (waitMs > 0L) {
+            long sec = Math.max(1L, (waitMs + 999L) / 1000L);
+            MessageUtil.sendMessage(buyer, "<yellow>Vui lòng đợi <white>" + sec + " giây <yellow>trước khi tạo mã VietQR mới!");
+            return;
+        }
+
+        UUID paymentUUID = UUID.randomUUID();
+        UUID existingSession = plugin.getPaymentService().getPlayerBankingSessionPayment().putIfAbsent(buyerUUID, paymentUUID);
+        if (existingSession != null) {
+            MessageUtil.sendMessage(buyer, messageConfig.existBankingSession);
+            byte[] qrMap = plugin.getPaymentService().getPlayerBankQRCode().get(buyerUUID);
+            if (qrMap != null) {
+                MapQR.sendPacketQRMap(qrMap, buyer);
+            }
+            org.simpmc.simppay.handler.banking.data.BankingData activeData =
+                    plugin.getPaymentService().getPlayerActiveBankingData().get(buyerUUID);
+            if (activeData != null && plugin.isFloodgateEnabled()) {
+                org.simpmc.simppay.listener.internal.player.BankPromptListener
+                        .openBedrockTransferFormIfApplicable(plugin, buyer, activeData);
             }
             return;
         }
@@ -352,38 +577,38 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             long finalAmount = rawAmount;
             String resolvedBundleId = null;
 
-            // 1. Validate bundle eligibility off main thread (checks DB per-player & per-IP limits)
+            // 1. Validate bundle eligibility off main thread (checks recipient per-player limit & buyer per-IP limit)
             if (requestedBundleId != null && !requestedBundleId.isBlank()) {
                 BundleService bundleService = plugin.getBundleService();
                 if (bundleService == null) {
-                    releaseLocalOnly(plugin, playerUUID, paymentUUID);
-                    MessageUtil.sendMessage(playerUUID, "<color:#ff5555>Cửa hàng Gói Nạp chưa sẵn sàng!");
+                    releaseLocalOnly(plugin, buyerUUID, paymentUUID);
+                    MessageUtil.sendMessage(buyerUUID, "<color:#ff5555>Cửa hàng Gói Nạp chưa sẵn sàng!");
                     return;
                 }
                 BundleService.BundleCheckResult check = bundleService.checkPurchaseAllowed(
-                        playerUUID, playerIpHash, requestedBundleId, System.currentTimeMillis());
+                        beneficiaryUUID, buyerIpHash, requestedBundleId, System.currentTimeMillis());
                 if (!check.allowed()) {
-                    releaseLocalOnly(plugin, playerUUID, paymentUUID);
-                    MessageUtil.sendMessage(playerUUID, check.errorMessage());
-                    playSound(playerUUID, messageConfig, PaymentStatus.FAILED);
+                    releaseLocalOnly(plugin, buyerUUID, paymentUUID);
+                    MessageUtil.sendMessage(buyerUUID, check.errorMessage());
+                    playSound(buyerUUID, messageConfig, PaymentStatus.FAILED);
                     return;
                 }
                 resolvedBundleId = check.bundleId();
                 finalAmount = check.bundle().getPriceVnd();
             }
 
-            // 2. Acquire cross-server distributed session lock (if multi-server sync is enabled)
+            // 2. Acquire cross-server distributed session lock on BUYER (if multi-server sync is enabled)
             NetworkSyncService syncService = plugin.getNetworkSyncService();
             if (syncService != null && syncService.isEnabled()) {
-                NetworkSyncService.LockResult lockRes = syncService.tryAcquireBankingLock(playerUUID, paymentUUID);
+                NetworkSyncService.LockResult lockRes = syncService.tryAcquireBankingLock(buyerUUID, paymentUUID);
                 if (!lockRes.acquired()) {
-                    releaseLocalOnly(plugin, playerUUID, paymentUUID);
+                    releaseLocalOnly(plugin, buyerUUID, paymentUUID);
                     NetworkSyncConfig syncCfg = ConfigManager.getInstance().getConfig(NetworkSyncConfig.class);
                     String lockMsg = (syncCfg != null && syncCfg.lockedOnOtherServerMessage != null && !syncCfg.lockedOnOtherServerMessage.isBlank())
                             ? syncCfg.lockedOnOtherServerMessage.replace("{server}", lockRes.ownerServerId())
                             : "<color:#ff5555>Bạn đang có phiên nạp VietQR chờ thanh toán tại cụm <yellow>" + lockRes.ownerServerId() + "<color:#ff5555>!";
-                    MessageUtil.sendMessage(playerUUID, lockMsg);
-                    playSound(playerUUID, messageConfig, PaymentStatus.FAILED);
+                    MessageUtil.sendMessage(buyerUUID, lockMsg);
+                    playSound(buyerUUID, messageConfig, PaymentStatus.FAILED);
                     return;
                 }
             }
@@ -391,14 +616,14 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             // 3. Snapshot validated active coupon/creator code onto BankingDetail (if eligible for finalAmount & IP)
             String attachedCoupon = null;
             if (plugin.getCouponService() != null) {
-                String candidateCode = plugin.getCouponService().getActiveCode(playerUUID);
+                String candidateCode = plugin.getCouponService().getActiveCode(buyerUUID);
                 if (candidateCode != null && !candidateCode.isBlank()) {
                     CouponService.ValidationResult vr = plugin.getCouponService().validate(
-                            playerUUID, playerName, playerIpHash, candidateCode, finalAmount, java.time.ZonedDateTime.now());
+                            beneficiaryUUID, buyerName, buyerIpHash, candidateCode, finalAmount, java.time.ZonedDateTime.now());
                     if (vr.valid()) {
                         attachedCoupon = vr.normalizedCode();
                     } else {
-                        MessageUtil.sendMessage(playerUUID, "<yellow>Lưu ý: Mã <white>" + candidateCode
+                        MessageUtil.sendMessage(buyerUUID, "<yellow>Lưu ý: Mã <white>" + candidateCode
                                 + " <yellow>chưa đủ điều kiện cho đơn này (" + vr.errorMessage() + "<yellow>) — tiếp tục nạp không dùng mã.");
                     }
                 }
@@ -408,29 +633,39 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                     .amount(finalAmount)
                     .couponCode(attachedCoupon)
                     .bundleId(resolvedBundleId)
+                    .giftSenderUUID(isGift ? buyerUUID : null)
+                    .giftSenderName(isGift ? buyerName : null)
                     .build();
 
-            Payment payment = new Payment(paymentUUID, playerUUID, detail);
+            Payment payment = new Payment(paymentUUID, beneficiaryUUID, detail);
             PaymentStatus status = plugin.getPaymentService().sendBank(payment);
 
             if (status == PaymentStatus.CANCELLED) {
-                releaseAllLocks(plugin, playerUUID, paymentUUID);
-                plugin.getPaymentService().getPlayerBankQRCode().remove(playerUUID);
-                MessageUtil.sendMessage(playerUUID, messageConfig.cancelBanking);
+                releaseAllLocks(plugin, buyerUUID, paymentUUID);
+                plugin.getPaymentService().getPlayerBankQRCode().remove(buyerUUID);
+                plugin.getPaymentService().getPlayerActiveBankingData().remove(buyerUUID);
+                MessageUtil.sendMessage(buyerUUID, messageConfig.cancelBanking);
                 return;
             }
             if (status == PaymentStatus.EXIST) {
                 plugin.getPaymentService().consumePendingCancel(paymentUUID);
-                releaseAllLocks(plugin, playerUUID, paymentUUID);
-                MessageUtil.sendMessage(playerUUID, messageConfig.unknownErrror);
-                playSound(playerUUID, messageConfig, PaymentStatus.FAILED);
+                releaseAllLocks(plugin, buyerUUID, paymentUUID);
+                MessageUtil.sendMessage(buyerUUID, messageConfig.unknownErrror);
+                playSound(buyerUUID, messageConfig, PaymentStatus.FAILED);
                 return;
             }
             if (status != PaymentStatus.PENDING) {
                 plugin.getPaymentService().consumePendingCancel(paymentUUID);
-                releaseAllLocks(plugin, playerUUID, paymentUUID);
-                MessageUtil.sendMessage(playerUUID, messageConfig.unknownErrror);
-                playSound(playerUUID, messageConfig, PaymentStatus.FAILED);
+                releaseAllLocks(plugin, buyerUUID, paymentUUID);
+                MessageUtil.sendMessage(buyerUUID, messageConfig.unknownErrror);
+                playSound(buyerUUID, messageConfig, PaymentStatus.FAILED);
+                return;
+            }
+
+            if (isGift) {
+                MessageUtil.sendMessage(buyerUUID, "<gold><bold>🎁 Đang tạo mã VietQR tặng cho <yellow>"
+                        + (giftRecipientName != null ? giftRecipientName : beneficiaryUUID)
+                        + " <gray>(<green>" + String.format("%,dđ", finalAmount) + "<gray>)!");
             }
         });
     }
@@ -467,6 +702,35 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             if ("code".equals(sub) || "coupon".equals(sub) || "ma".equals(sub)) {
                 return List.of("clear").stream().filter(s -> s.startsWith(prefix)).toList();
             }
+            if ("gift".equals(sub) || "tang".equals(sub)) {
+                List<String> names = new ArrayList<>();
+                for (Player online : org.bukkit.Bukkit.getOnlinePlayers()) {
+                    if (!(sender instanceof Player p) || !p.getUniqueId().equals(online.getUniqueId())) {
+                        names.add(online.getName());
+                    }
+                }
+                return names.stream().filter(s -> s.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
+            }
+        }
+        if (args.length == 3) {
+            String sub = args[0].toLowerCase(Locale.ROOT);
+            if ("gift".equals(sub) || "tang".equals(sub)) {
+                String prefix = args[2].toLowerCase(Locale.ROOT);
+                List<String> opts = new ArrayList<>();
+                SPPlugin plugin = SPPlugin.getInstance();
+                if (plugin != null && plugin.getBundleService() != null && plugin.getBundleService().isEnabled()) {
+                    opts.addAll(plugin.getBundleService().getEnabledBundles().keySet());
+                }
+                List<Long> amounts = (bankingConfig != null && bankingConfig.suggestedAmounts != null && !bankingConfig.suggestedAmounts.isEmpty())
+                        ? bankingConfig.suggestedAmounts
+                        : DEFAULT_SUGGESTED_AMOUNTS;
+                for (Long amt : amounts) {
+                    if (amt != null && amt >= 1000L) {
+                        opts.add(String.valueOf(amt));
+                    }
+                }
+                return opts.stream().filter(s -> s.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
+            }
         }
         return suggest(args, bankingConfig != null ? bankingConfig.suggestedAmounts : null);
     }
@@ -481,13 +745,15 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             List<Long> amounts = (suggestedAmounts != null && !suggestedAmounts.isEmpty())
                     ? suggestedAmounts
                     : DEFAULT_SUGGESTED_AMOUNTS;
-            List<String> candidates = new ArrayList<>(amounts.size() + 6);
+            List<String> candidates = new ArrayList<>(amounts.size() + 8);
             candidates.add("menu");
             candidates.add("dialog");
             candidates.add("goi");
             candidates.add("code");
+            candidates.add("gift");
             candidates.add("claim");
             candidates.add("cancel");
+            candidates.add("help");
             for (Long amt : amounts) {
                 if (amt != null && amt >= 1000L) {
                     candidates.add(String.valueOf(amt));

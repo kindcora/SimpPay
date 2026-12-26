@@ -34,7 +34,7 @@ public class MilestoneService {
     public List<ObjectObjectMutablePair<MilestoneConfig, BossBar>> serverBossbars = new CopyOnWriteArrayList<>(); // contains all valid loaded milestones
     private final Object serverMilestoneLock = new Object();
     private final Object[] playerMilestoneLocks = createLockStripes(PLAYER_LOCK_STRIPES);
-    private final Set<String> offlineClaimedMilestones = ConcurrentHashMap.newKeySet();
+    private final org.simpmc.simppay.util.BoundedConcurrentSet<String> offlineClaimedMilestones = new org.simpmc.simppay.util.BoundedConcurrentSet<>(10_000);
 
     public MilestoneService() {
         loadAllMilestones();

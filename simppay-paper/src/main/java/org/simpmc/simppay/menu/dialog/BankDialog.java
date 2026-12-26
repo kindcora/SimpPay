@@ -49,12 +49,13 @@ public final class BankDialog {
                 : FALLBACK_AMOUNTS;
 
         Component title = MessageUtil.getComponentParsed(
-                "<gradient:#E34949:#D8DB5C><bold>SimpPay</bold> <white>— Nạp VietQR", player);
+                "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#64748B>┃ <white>Nạp VietQR", player);
 
         List<Component> body = new ArrayList<>();
         body.add(MessageUtil.getComponentParsed(
-                "<gray>Cổng thanh toán: <aqua><bold>" + provider
-                        + "</bold></aqua> <gray>| Tỷ lệ: <green><bold>1.000đ = " + rateStr + " xu</bold></green>", player));
+                "<#94A3B8>▸ Cổng: <#38BDF8><bold>" + provider
+                        + "</bold> <#475569>┃ <#94A3B8>Tỷ lệ: <#34D399><bold>1.000đ = " + rateStr + " xu</bold>"
+                        + " <#475569>┃ <#94A3B8>Tối thiểu: <white>" + String.format("%,dđ", minBanking), player));
 
         // Happy Hour / Promo live banner
         Optional<HappyHourService.ActiveHappyHour> hh = (plugin != null && plugin.getHappyHourService() != null)
@@ -63,12 +64,12 @@ public final class BankDialog {
         if (hh.isPresent()) {
             HappyHourService.ActiveHappyHour active = hh.get();
             body.add(MessageUtil.getComponentParsed(
-                    "<gold><bold>★ GIỜ VÀNG " + active.name() + " (+" + active.formattedPercent()
-                            + "% xu)</bold> <gray>— Còn <yellow>" + active.formattedRemaining(), player));
+                    "<#FBBF24><bold>★ GIỜ VÀNG " + active.name() + " (+" + active.formattedPercent()
+                            + "% xu)</bold> <#475569>┃ <#94A3B8>Còn <#FBBF24>" + active.formattedRemaining(), player));
         } else if (promoRate > 0.0) {
             String promoPct = BigDecimal.valueOf(promoRate * 100.0).stripTrailingZeros().toPlainString();
             body.add(MessageUtil.getComponentParsed(
-                    "<gold><bold>★ Đang có khuyến mãi +" + promoPct + "% xu!</bold></gold>", player));
+                    "<#FBBF24><bold>★ Đang có khuyến mãi +" + promoPct + "% xu!</bold>", player));
         }
 
         // Streak & Active Coupon status line
@@ -85,31 +86,47 @@ public final class BankDialog {
         if (streak > 0 || (activeCode != null && !activeCode.isBlank())) {
             StringBuilder statusLine = new StringBuilder();
             if (streak > 0) {
-                statusLine.append("<gold>🔥 Chuỗi nạp: <yellow><bold>").append(streak).append(" ngày</bold>");
+                statusLine.append("<#FBBF24>🔥 Chuỗi nạp: <white><bold>").append(streak).append(" ngày</bold>");
             }
             if (activeCode != null && !activeCode.isBlank()) {
                 if (statusLine.length() > 0) {
-                    statusLine.append(" <gray>| ");
+                    statusLine.append(" <#475569>┃ ");
                 }
-                statusLine.append("<light_purple>🏷 Mã đang dùng: <yellow><bold>").append(activeCode);
+                statusLine.append("<#C084FC>🏷 Mã đang dùng: <#FBBF24><bold>").append(activeCode);
             }
             body.add(MessageUtil.getComponentParsed(statusLine.toString(), player));
         }
 
         body.add(MessageUtil.getComponentParsed(
-                "<gray>Chọn mệnh giá bên dưới, mua <gold>Gói Nạp</gold> hoặc nhập <yellow>số tiền tùy ý</yellow> (tối thiểu <white>"
-                        + String.format("%,dđ", minBanking) + "<gray>).", player));
+                "<#94A3B8>Chọn mệnh giá bên dưới, mua <#FBBF24>Gói Nạp<#94A3B8> hoặc dùng <white>/bank gift <tên> <tiền> <#94A3B8>để tặng bạn bè.", player));
 
         List<DialogButtonSpec> buttons = new ArrayList<>();
+
+        long pendingCount = 0L;
+        if (plugin != null && plugin.getCacheDataService() != null) {
+            AtomicLong cachedPending = plugin.getCacheDataService().getPlayerPendingRewards().get(player.getUniqueId());
+            if (cachedPending != null) {
+                pendingCount = cachedPending.get();
+            }
+        }
+        if (pendingCount > 0 && plugin != null && plugin.getPendingRewardService() != null) {
+            buttons.add(new DialogButtonSpec(
+                    MessageUtil.getComponentParsed("<#FBBF24><bold>🎁 Nhận Quà Chờ (" + pendingCount + ")", player),
+                    MessageUtil.getComponentParsed("<#94A3B8>Nhận ngay <#FBBF24>" + pendingCount + " <#94A3B8>phần thưởng nạp tiền đang chờ (/bank claim)", player),
+                    200,
+                    (view, p) -> plugin.getPendingRewardService().tryDeliverForPlayer(p, true)
+            ));
+        }
+
         for (long amt : amounts) {
             long coins = coinsConfig != null ? coinsConfig.calculateBankCoins(amt) : amt / 1000L;
             String amtText = String.format("%,dđ", amt);
             String coinsText = String.format("%,d xu", coins);
             Component label = MessageUtil.getComponentParsed(
-                    "<green><bold>" + amtText + "</bold> <gray>(<yellow>+" + coinsText + "<gray>)", player);
+                    "<#34D399><bold>✦ " + amtText + "</bold> <#64748B>(<#FBBF24>+" + coinsText + "<#64748B>)", player);
             Component tooltip = MessageUtil.getComponentParsed(
-                    "<gray>Nạp <white>" + amtText + " <gray>qua <aqua>" + provider + "\n<gray>Nhận ngay: <yellow>" + coinsText, player);
-            buttons.add(new DialogButtonSpec(label, tooltip, 160, (view, p) ->
+                    "<#94A3B8>▸ Nạp <white>" + amtText + " <#94A3B8>qua <#38BDF8>" + provider + "\n<#94A3B8>▸ Nhận ngay: <#FBBF24><bold>+" + coinsText, player);
+            buttons.add(new DialogButtonSpec(label, tooltip, 165, (view, p) ->
                     BankingCommand.initiateDeposit(p, amt)
             ));
         }
@@ -117,9 +134,9 @@ public final class BankDialog {
         // Bundle Store shortcut
         if (plugin != null && plugin.getBundleService() != null && plugin.getBundleService().isEnabled()) {
             buttons.add(new DialogButtonSpec(
-                    MessageUtil.getComponentParsed("<gold><bold>🎁 Gói Nạp Đặc Biệt", player),
-                    MessageUtil.getComponentParsed("<gray>Mua thẳng gói Tân Thủ, VIP, Combo Key bằng VietQR", player),
-                    160,
+                    MessageUtil.getComponentParsed("<#FBBF24><bold>🎁 Gói Nạp Đặc Biệt", player),
+                    MessageUtil.getComponentParsed("<#94A3B8>Mua thẳng gói Tân Thủ, VIP, Combo Key bằng VietQR", player),
+                    165,
                     (view, p) -> BankingCommand.openBundlesGui(p, org.simpmc.simppay.data.GuiType.DIALOG)
             ));
         }
@@ -127,44 +144,81 @@ public final class BankDialog {
         // Coupon / Creator code input dialog
         buttons.add(new DialogButtonSpec(
                 MessageUtil.getComponentParsed(
-                        activeCode != null ? "<light_purple><bold>🏷 Đổi mã (" + activeCode + ")" : "<light_purple><bold>🏷 Nhập mã giảm giá / Creator",
+                        activeCode != null ? "<#C084FC><bold>🏷 Đổi mã (" + activeCode + ")" : "<#C084FC><bold>🏷 Mã Giảm Giá / Creator",
                         player),
-                MessageUtil.getComponentParsed("<gray>Áp dụng mã khuyến mãi hoặc mã ủng hộ YouTuber/TikToker", player),
-                160,
+                MessageUtil.getComponentParsed("<#94A3B8>Áp dụng mã khuyến mãi hoặc mã ủng hộ YouTuber/TikToker", player),
+                165,
                 (view, p) -> openCouponDialog(p)
         ));
 
         // Custom amount button opens Confirmation Dialog with TextDialogInput
         buttons.add(new DialogButtonSpec(
-                MessageUtil.getComponentParsed("<yellow><bold>✎ Nhập số tiền khác...", player),
-                MessageUtil.getComponentParsed("<gray>Tự nhập số tiền tùy ý (chia hết cho 1.000đ)", player),
-                160,
+                MessageUtil.getComponentParsed("<#FACC15><bold>✎ Nhập Số Tiền Khác...", player),
+                MessageUtil.getComponentParsed("<#94A3B8>Tự nhập số tiền tùy ý (chia hết cho 1.000đ)", player),
+                165,
                 (view, p) -> openCustomAmountDialog(p)
         ));
 
         // History shortcut
         buttons.add(new DialogButtonSpec(
-                MessageUtil.getComponentParsed("<aqua>📜 Xem lịch sử nạp", player),
-                MessageUtil.getComponentParsed("<gray>Xem các giao dịch nạp tiền của bạn", player),
-                160,
+                MessageUtil.getComponentParsed("<#38BDF8><bold>📜 Lịch Sử Nạp", player),
+                MessageUtil.getComponentParsed("<#94A3B8>Xem các giao dịch nạp tiền của bạn", player),
+                165,
                 (view, p) -> HistoryDialog.openAsync(p, 0)
+        ));
+
+        // Interactive Help & Gift guide shortcut
+        buttons.add(new DialogButtonSpec(
+                MessageUtil.getComponentParsed("<#CBD5E1>📖 Hướng Dẫn & Tặng Quà", player),
+                MessageUtil.getComponentParsed("<#94A3B8>Xem toàn bộ lệnh nạp & cách tặng quà bạn bè (/bank help)", player),
+                165,
+                (view, p) -> org.simpmc.simppay.util.HelpFormatter.sendPlayerHelp(p, "bank")
         ));
 
         // Cancel active banking session button (only when player currently has one)
         if (plugin != null && plugin.getPaymentService() != null
                 && plugin.getPaymentService().getPlayerBankingSessionPayment().containsKey(player.getUniqueId())) {
             buttons.add(new DialogButtonSpec(
-                    MessageUtil.getComponentParsed("<red><bold>✖ Hủy phiên nạp đang chờ", player),
-                    MessageUtil.getComponentParsed("<gray>Hủy mã VietQR hiện tại để tạo phiên mới", player),
-                    160,
+                    MessageUtil.getComponentParsed("<#F87171><bold>✖ Hủy Phiên Đang Chờ", player),
+                    MessageUtil.getComponentParsed("<#94A3B8>Hủy mã VietQR hiện tại để tạo phiên mới", player),
+                    165,
                     (view, p) -> CancelCommand.execute(p)
             ));
         }
 
         DialogButtonSpec exitButton = DialogButtonSpec.closeButton(
-                MessageUtil.getComponentParsed("<gray>Đóng", player), 120);
+                MessageUtil.getComponentParsed("<#94A3B8>Đóng", player), 120);
 
         return PaperDialogSupport.showMultiAction(player, title, body, buttons, exitButton, 2);
+    }
+
+    public static boolean openGiftConfirmDialog(
+            Player sender,
+            java.util.UUID recipientUuid,
+            String recipientName,
+            long amountVnd,
+            String bundleId,
+            String summaryLabel
+    ) {
+        if (sender == null || recipientUuid == null || !org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(sender)) {
+            return false;
+        }
+        Component title = MessageUtil.getComponentParsed(
+                "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#64748B>┃ <white>Xác Nhận Tặng Quà", sender);
+        List<Component> body = List.of(
+                MessageUtil.getComponentParsed("<#94A3B8>▸ Người nhận: <#FBBF24><bold>" + MessageUtil.escapeUserInput(recipientName) + "</bold> <#64748B>(" + recipientUuid + ")", sender),
+                MessageUtil.getComponentParsed("<#94A3B8>▸ Quà nạp tặng: <#34D399><bold>" + summaryLabel, sender),
+                MessageUtil.getComponentParsed("<#FBBF24>⚠ Kiểm tra kỹ đúng chính tả & hoa/thường tên người nhận trước khi quét VietQR!", sender)
+        );
+        DialogButtonSpec confirmBtn = new DialogButtonSpec(
+                MessageUtil.getComponentParsed("<#34D399><bold>✔ Xác Nhận Tạo VietQR", sender),
+                MessageUtil.getComponentParsed("<#94A3B8>Tạo mã VietQR để nạp tặng cho " + MessageUtil.escapeUserInput(recipientName), sender),
+                175,
+                (view, p) -> BankingCommand.executeConfirmedGift(p, recipientUuid, recipientName, amountVnd, bundleId)
+        );
+        DialogButtonSpec cancelBtn = DialogButtonSpec.closeButton(
+                MessageUtil.getComponentParsed("<#F87171>✖ Hủy bỏ", sender), 120);
+        return PaperDialogSupport.showConfirmationWithInputs(sender, title, body, List.of(), confirmBtn, cancelBtn);
     }
 
     public static boolean openCustomAmountDialog(Player player) {
@@ -175,7 +229,7 @@ public final class BankDialog {
         long minBanking = bankingConfig != null ? Math.max(1000L, bankingConfig.minBanking) : 10_000L;
 
         Component title = MessageUtil.getComponentParsed(
-                "<gradient:#E34949:#D8DB5C><bold>SimpPay</bold> <white>— Nhập Số Tiền", player);
+                "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#64748B>┃ <white>Nhập Số Tiền", player);
         List<Component> body = List.of(
                 MessageUtil.getComponentParsed(
                         "<gray>Nhập số tiền muốn nạp bằng VND (phải chia hết cho <white>1.000<gray>, tối thiểu <white>"

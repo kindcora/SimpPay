@@ -119,6 +119,20 @@ public class UuidMigrationService {
             pendingUb.where().eq("player_uuid", oldUuid);
             int pendingMoved = pendingUb.update();
 
+            // 8b. Move active_pending_orders (beneficiary & buyer references) so crash recovery targets new UUID
+            if (database.getActivePendingOrderDao() != null) {
+                UpdateBuilder<ActivePendingOrder, UUID> activeRecipUb = database.getActivePendingOrderDao().updateBuilder();
+                activeRecipUb.updateColumnValue("player_uuid", newUuid);
+                activeRecipUb.where().eq("player_uuid", oldUuid);
+                activeRecipUb.update();
+
+                UpdateBuilder<ActivePendingOrder, UUID> activeBuyerUb = database.getActivePendingOrderDao().updateBuilder();
+                activeBuyerUb.updateColumnValue("buyer_uuid", newUuid);
+                activeBuyerUb.updateColumnValue("buyer_name", resolvedName);
+                activeBuyerUb.where().eq("buyer_uuid", oldUuid);
+                activeBuyerUb.update();
+            }
+
             // 9. Clean up any stale distributed session lock for old UUID
             try {
                 database.getSessionLockDao().deleteById(oldUuid);

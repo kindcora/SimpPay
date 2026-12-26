@@ -105,13 +105,18 @@ public class CacheDataService {
         }
     }
 
+    private static final int MAX_QUEUE_BATCH_PER_SECOND = 25;
+    private static final int MAX_CACHED_PLAYERS = 2_000;
+
     public void processQueue() {
+        if (playerQueue.isEmpty()) {
+            return;
+        }
         SPPlugin plugin = SPPlugin.getInstance();
         if (plugin == null || plugin.getDatabaseService() == null) {
             return;
         }
-        int maxBatch = playerQueue.size();
-        for (int i = 0; i < maxBatch; i++) {
+        for (int i = 0; i < MAX_QUEUE_BATCH_PER_SECOND; i++) {
             UUID playerUUID = playerQueue.poll();
             if (playerUUID == null) {
                 break;
@@ -126,6 +131,7 @@ public class CacheDataService {
         if (playerUUID == null || plugin == null || plugin.getDatabaseService() == null) {
             return;
         }
+        evictOfflineEntriesIfOversized();
         int streak = plugin.getDatabaseService().getStreakService() != null
                 ? plugin.getDatabaseService().getStreakService().getEffectiveStreak(playerUUID)
                 : 0;
@@ -152,9 +158,12 @@ public class CacheDataService {
         }
 
         PaymentLogService logService = plugin.getDatabaseService().getPaymentLogService();
-        long totalValue = logService.getPlayerTotalAmount(player).longValue();
-        setPlayerCachedAmount(playerTotalValue, playerUUID, totalValue);
-        updatePlayerTimedValues(playerUUID, player, logService);
+        PaymentLogService.PeriodTotals totals = logService.getPlayerAllPeriodTotals(player);
+        setPlayerCachedAmount(playerTotalValue, playerUUID, totals.all());
+        setPlayerCachedAmount(playerDailyTotalValue, playerUUID, totals.daily());
+        setPlayerCachedAmount(playerWeeklyTotalValue, playerUUID, totals.weekly());
+        setPlayerCachedAmount(playerMonthlyTotalValue, playerUUID, totals.monthly());
+        setPlayerCachedAmount(playerYearlyTotalValue, playerUUID, totals.yearly());
     }
 
     public void updateServerDataCache() {
@@ -163,22 +172,29 @@ public class CacheDataService {
             return;
         }
         PaymentLogService logService = plugin.getDatabaseService().getPaymentLogService();
-        long bankTotal = logService.getEntireServerBankAmount();
-        long cardTotal = logService.getEntireServerCardAmount();
-        bankTotalValue.set(bankTotal);
-        cardTotalValue.set(cardTotal);
-        serverTotalValue.set(bankTotal + cardTotal);
-        serverDailyTotalValue.set(logService.getEntireServerDailyAmount());
-        serverWeeklyTotalValue.set(logService.getEntireServerWeeklyAmount());
-        serverMonthlyTotalValue.set(logService.getEntireServerMonthlyAmount());
-        serverYearlyTotalValue.set(logService.getEntireServerYearlyAmount());
+        PaymentLogService.PeriodTotals totals = logService.getServerAllPeriodTotals();
+        bankTotalValue.set(totals.bankAll());
+        cardTotalValue.set(totals.cardAll());
+        serverTotalValue.set(totals.all());
+        serverDailyTotalValue.set(totals.daily());
+        serverWeeklyTotalValue.set(totals.weekly());
+        serverMonthlyTotalValue.set(totals.monthly());
+        serverYearlyTotalValue.set(totals.yearly());
     }
 
-    private void updatePlayerTimedValues(UUID playerUUID, SPPlayer player, PaymentLogService logService) {
-        setPlayerCachedAmount(playerDailyTotalValue, playerUUID, logService.getPlayerDailyAmount(player));
-        setPlayerCachedAmount(playerWeeklyTotalValue, playerUUID, logService.getPlayerWeeklyAmount(player));
-        setPlayerCachedAmount(playerMonthlyTotalValue, playerUUID, logService.getPlayerMonthlyAmount(player));
-        setPlayerCachedAmount(playerYearlyTotalValue, playerUUID, logService.getPlayerYearlyAmount(player));
+    private void evictOfflineEntriesIfOversized() {
+        if (playerTotalValue.size() <= MAX_CACHED_PLAYERS) {
+            return;
+        }
+        for (UUID uid : playerTotalValue.keySet()) {
+            try {
+                if (Bukkit.getServer() != null && Bukkit.getPlayer(uid) == null) {
+                    clearPlayerCache(uid);
+                }
+            } catch (Throwable ignored) {
+                break;
+            }
+        }
     }
 
     private void setPlayerCachedAmount(ConcurrentHashMap<UUID, AtomicLong> map, UUID playerUUID, long amount) {

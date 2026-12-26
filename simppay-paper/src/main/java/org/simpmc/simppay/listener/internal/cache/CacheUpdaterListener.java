@@ -35,7 +35,12 @@ public class CacheUpdaterListener implements Listener {
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         SPPlugin plugin = SPPlugin.getInstance();
-        plugin.getCacheDataService().clearPlayerCache(event.getPlayer().getUniqueId());
+        java.util.UUID uuid = event.getPlayer().getUniqueId();
+        plugin.getCacheDataService().clearPlayerCache(uuid);
+        if (plugin.getBundleService() != null) {
+            plugin.getBundleService().invalidatePlayerCache(uuid);
+        }
+        org.simpmc.simppay.util.CommandRateLimiter.clearForPlayer(uuid);
         // Keep active banking session mapping intact across brief disconnects;
         // it is cleaned up on PaymentSuccessEvent, PaymentFailedEvent, or /bank cancel.
     }

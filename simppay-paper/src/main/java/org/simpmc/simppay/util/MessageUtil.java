@@ -49,6 +49,34 @@ public class MessageUtil {
         taskMessage(message, player);
     }
 
+    /**
+     * Sends a formatted MiniMessage line WITHOUT prepending {@code MessageConfig.prefix}.
+     * Ideal for multi-line help menus, framed banners, and receipt cards.
+     */
+    public static void sendRawMessage(CommandSender sender, String message) {
+        if (sender == null || message == null) {
+            return;
+        }
+        if (sender instanceof Player player) {
+            SPPlugin plugin = SPPlugin.getInstance();
+            if (plugin == null) {
+                return;
+            }
+            plugin.getFoliaLib().getScheduler().runAtEntity(player, task -> {
+                Component c = MiniMessage.miniMessage().deserialize(message, papiTag(player));
+                player.sendMessage(c);
+            });
+        } else {
+            SPPlugin plugin = SPPlugin.getInstance();
+            String plain = MiniMessage.miniMessage().stripTags(message);
+            if (plugin != null) {
+                plugin.getLogger().info(plain);
+            } else {
+                sender.sendMessage(plain);
+            }
+        }
+    }
+
     public static Component getComponentParsed(String message, Player player) {
         if (message == null) {
             return Component.empty();
@@ -92,6 +120,25 @@ public class MessageUtil {
     }
 
     /**
+     * Escapes ALL MiniMessage tags — including custom resolvers such as {@code <papi:...>}, as well as
+     * {@code <click:...>}, {@code <hover:...>}, and backslash-escape bypasses ({@code \<papi:...>}) —
+     * and strips line breaks / truncates untrusted player-supplied text before embedding into MiniMessage templates.
+     */
+    public static String escapeUserInput(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        String trimmed = raw.replace('\r', ' ').replace('\n', ' ').trim();
+        if (trimmed.length() > 64) {
+            trimmed = trimmed.substring(0, 64);
+        }
+        // Note: MiniMessage.miniMessage().escapeTags() only escapes standard built-in tags and would miss
+        // custom TagResolvers like <papi:...>. Escaping '\' -> '\\' then '<' -> '\<' neutralizes EVERY tag
+        // and prevents both backslash-bypass ('\<papi:...>') and trailing-backslash template corruption.
+        return trimmed.replace("\\", "\\\\").replace("<", "\\<");
+    }
+
+    /**
      * Creates a tag resolver capable of resolving PlaceholderAPI tags for a given player.
      *
      * @param player the player
@@ -99,8 +146,14 @@ public class MessageUtil {
      */
     private static TagResolver papiTag(final Player player) {
         return TagResolver.resolver("papi", (argumentQueue, context) -> {
+            if (!argumentQueue.hasNext()) {
+                return Tag.selfClosingInserting(Component.empty());
+            }
             // Get the string placeholder that they want to use.
-            final String papiPlaceholder = argumentQueue.popOr("papi tag requires an argument").value();
+            final String papiPlaceholder = argumentQueue.pop().value();
+            if (Bukkit.getServer() == null || !Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+                return Tag.selfClosingInserting(Component.text('%' + papiPlaceholder + '%'));
+            }
 
             // Then get PAPI to parse the placeholder for the given player.
             final String parsedPlaceholder = PlaceholderAPI.setPlaceholders(player, '%' + papiPlaceholder + '%');

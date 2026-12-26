@@ -46,7 +46,8 @@ class MySqlDdlCompatibilityTest {
                 BundlePurchase.class,
                 DistributedSessionLock.class,
                 NetworkCounter.class,
-                PendingReward.class
+                PendingReward.class,
+                ActivePendingOrder.class
         );
 
         for (Class<?> entity : entities) {

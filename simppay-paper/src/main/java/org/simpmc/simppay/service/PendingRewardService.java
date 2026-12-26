@@ -300,12 +300,22 @@ public class PendingRewardService {
                         plugin.getFoliaLib().getScheduler().runNextTick(globalTask -> {
                             try {
                                 Player live = Bukkit.getPlayer(uuid);
-                                OfflinePlayer target = live != null ? live : Bukkit.getOfflinePlayer(uuid);
-                                String liveName = target.getName() != null ? target.getName() : player.getName();
+                                if (live == null || !live.isOnline() || !AuthGuardHook.isAuthenticated(live)) {
+                                    // Player disconnected or became unauthenticated during the claim-to-tick window!
+                                    // Roll back delivered=false so purchased items are NEVER lost.
+                                    plugin.getFoliaLib().getScheduler().runAsync(rollbackTask -> {
+                                        int rolledBack = unclaimRows(claimed);
+                                        refreshPendingCache(uuid);
+                                        plugin.getLogger().info("[SimpPay-Audit] Player " + uuid
+                                                + " disconnected before pending reward tick; rolled back " + rolledBack + " reward(s).");
+                                    });
+                                    return;
+                                }
+                                String liveName = live.getName();
                                 for (PendingReward row : claimed) {
                                     String cmd = row.getCommand()
                                             .replace("{player}", liveName);
-                                    String parsed = parsePlaceholdersSafe(target, cmd);
+                                    String parsed = parsePlaceholdersSafe(live, cmd);
                                     try {
                                         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
                                     } catch (Exception ex) {
@@ -361,6 +371,31 @@ public class PendingRewardService {
             return existing;
         });
         return acquired[0];
+    }
+
+    /**
+     * Rolls back claimed rows to {@code delivered = false} if the player disconnects right before execution tick.
+     */
+    public int unclaimRows(List<PendingReward> rows) {
+        if (pendingDao == null || rows == null || rows.isEmpty()) {
+            return 0;
+        }
+        int rolledBack = 0;
+        for (PendingReward row : rows) {
+            if (row == null || row.getId() == null) {
+                continue;
+            }
+            try {
+                UpdateBuilder<PendingReward, UUID> ub = pendingDao.updateBuilder();
+                ub.updateColumnValue("delivered", false);
+                ub.updateColumnValue("delivered_at", 0L);
+                ub.where().eq("id", row.getId()).and().eq("delivered", true);
+                rolledBack += ub.update();
+            } catch (SQLException e) {
+                logError("Failed to rollback pending reward " + row.getId() + ": " + e.getMessage());
+            }
+        }
+        return rolledBack;
     }
 
     /**

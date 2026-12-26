@@ -19,13 +19,17 @@ class CommandAndCompatTest {
         assertTrue(all.contains("dialog"));
         assertTrue(all.contains("goi"));
         assertTrue(all.contains("code"));
+        assertTrue(all.contains("gift"));
         assertTrue(all.contains("claim"));
         assertTrue(all.contains("cancel"));
+        assertTrue(all.contains("help"));
         assertTrue(all.contains("50000"));
         assertTrue(all.contains("100000"));
 
         assertEquals(List.of("cancel"), BankingCommand.suggest(new String[]{"ca"}));
         assertEquals(List.of("claim"), BankingCommand.suggest(new String[]{"cl"}));
+        assertEquals(List.of("gift"), BankingCommand.suggest(new String[]{"gi"}));
+        assertEquals(List.of("help"), BankingCommand.suggest(new String[]{"he"}));
         assertEquals(List.of("dialog"), BankingCommand.suggest(new String[]{"di"}));
         assertEquals(List.of("menu"), BankingCommand.suggest(new String[]{"me"}));
         assertEquals(List.of("goi"), BankingCommand.suggest(new String[]{"go"}));
@@ -33,7 +37,7 @@ class CommandAndCompatTest {
         assertTrue(BankingCommand.suggest(new String[]{"50000", ""}).isEmpty());
 
         List<String> custom = BankingCommand.suggest(new String[]{""}, List.of(25000L, 150000L));
-        assertEquals(List.of("menu", "dialog", "goi", "code", "claim", "cancel", "25000", "150000"), custom);
+        assertEquals(List.of("menu", "dialog", "goi", "code", "gift", "claim", "cancel", "help", "25000", "150000"), custom);
     }
 
     @Test
@@ -60,6 +64,7 @@ class CommandAndCompatTest {
         assertTrue(subs.contains("reloadplayermilestone"));
 
         List<String> allSubs = SimpPayAdminCommand.suggest(new String[]{""}, List.of("Alice", "Bob"));
+        assertTrue(allSubs.contains("help"));
         assertTrue(allSubs.contains("stats"));
         assertTrue(allSubs.contains("export"));
         assertTrue(allSubs.contains("creator"));

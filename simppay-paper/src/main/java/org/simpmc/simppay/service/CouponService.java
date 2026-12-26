@@ -127,6 +127,47 @@ public class CouponService {
     }
 
     /**
+     * Checks whether an actor (such as a gift buyer) is attempting to self-refer their own Creator code.
+     */
+    public boolean isCreatorSelfReferral(String rawCode, String actorName) {
+        if (rawCode == null || rawCode.isBlank() || actorName == null || actorName.isBlank()) {
+            return false;
+        }
+        CouponConfig cfg = configSupplier != null ? configSupplier.get() : null;
+        if (cfg == null) {
+            return false;
+        }
+        Map.Entry<String, CouponConfig.CouponEntry> found = cfg.findCode(rawCode);
+        if (found == null || found.getValue() == null || !found.getValue().isCreatorCode()) {
+            return false;
+        }
+        org.simpmc.simppay.config.types.SecurityConfig secCfg = securityConfigSupplier != null
+                ? securityConfigSupplier.get()
+                : null;
+        boolean blockSelf = secCfg == null || secCfg.blockCreatorSelfReferralSameIp;
+        return blockSelf && actorName.trim().equalsIgnoreCase(found.getValue().getCreatorName().trim());
+    }
+
+    /**
+     * Clears a buyer's active coupon code after a gift redemption if the code has usage limits
+     * (keeps unlimited Creator referral codes sticky).
+     */
+    public void clearActiveCodeIfLimited(UUID buyerUUID, String rawCode) {
+        if (buyerUUID == null || rawCode == null || rawCode.isBlank()) {
+            return;
+        }
+        CouponConfig cfg = configSupplier != null ? configSupplier.get() : null;
+        if (cfg == null) {
+            return;
+        }
+        Map.Entry<String, CouponConfig.CouponEntry> found = cfg.findCode(rawCode);
+        if (found != null && found.getValue() != null
+                && (found.getValue().getMaxUsesPerPlayer() > 0 || found.getValue().getMaxUsesPerIp() > 0)) {
+            activePlayerCodes.remove(buyerUUID, found.getKey());
+        }
+    }
+
+    /**
      * Validates and binds a coupon/creator code to the player's next deposit session.
      * Passing amountVnd <= 0 skips the minAmount check (so a player can apply a code before picking an amount).
      */
@@ -187,7 +228,8 @@ public class CouponService {
         }
         Map.Entry<String, CouponConfig.CouponEntry> found = cfg.findCode(rawCode);
         if (found == null || found.getValue() == null || !found.getValue().isEnabled()) {
-            return ValidationResult.fail("<color:#ff5555>Mã <white>" + rawCode.trim().toUpperCase(Locale.ROOT) + " <color:#ff5555>không tồn tại hoặc đã tắt!");
+            String safeCode = org.simpmc.simppay.util.MessageUtil.escapeUserInput(rawCode.trim().toUpperCase(Locale.ROOT));
+            return ValidationResult.fail("<color:#ff5555>Mã <white>" + safeCode + " <color:#ff5555>không tồn tại hoặc đã tắt!");
         }
         String code = found.getKey();
         CouponConfig.CouponEntry entry = found.getValue();
@@ -414,28 +456,45 @@ public class CouponService {
             return List.of();
         }
         try {
-            List<CouponUsage> all = usageDao.queryForAll();
-            Map<String, double[]> sums = new LinkedHashMap<>();
-            Map<String, long[]> counts = new LinkedHashMap<>();
             String filterLower = (filterCreatorName != null && !filterCreatorName.isBlank()
                     && !"all".equalsIgnoreCase(filterCreatorName.trim()))
                     ? filterCreatorName.trim().toLowerCase(Locale.ROOT)
                     : null;
 
-            for (CouponUsage u : all) {
-                if (u.getCreatorName() == null || u.getCreatorName().isBlank()) {
-                    continue;
+            var qb = usageDao.queryBuilder();
+            qb.selectRaw(
+                    "creator_name",
+                    "COUNT(*)",
+                    "COALESCE(SUM(amount_vnd), 0)",
+                    "COALESCE(SUM(commission_vnd), 0)",
+                    "COALESCE(SUM(bonus_coins), 0)"
+            );
+            qb.where().isNotNull("creator_name").and().ne("creator_name", "");
+            qb.groupBy("creator_name");
+
+            Map<String, double[]> sums = new LinkedHashMap<>();
+            Map<String, long[]> counts = new LinkedHashMap<>();
+            try (var results = qb.queryRaw()) {
+                for (String[] row : results) {
+                    if (row == null || row.length < 5 || row[0] == null || row[0].isBlank()) {
+                        continue;
+                    }
+                    String creator = row[0].trim();
+                    if (filterLower != null && !creator.toLowerCase(Locale.ROOT).equals(filterLower)) {
+                        continue;
+                    }
+                    long uses = row[1] != null ? Long.parseLong(row[1]) : 0L;
+                    double rev = row[2] != null ? Double.parseDouble(row[2]) : 0.0;
+                    double comm = row[3] != null ? Double.parseDouble(row[3]) : 0.0;
+                    long bonus = row[4] != null ? (long) Double.parseDouble(row[4]) : 0L;
+
+                    sums.computeIfAbsent(creator, k -> new double[2]);
+                    counts.computeIfAbsent(creator, k -> new long[2]);
+                    sums.get(creator)[0] += rev;
+                    sums.get(creator)[1] += comm;
+                    counts.get(creator)[0] += uses;
+                    counts.get(creator)[1] += bonus;
                 }
-                String creator = u.getCreatorName().trim();
-                if (filterLower != null && !creator.toLowerCase(Locale.ROOT).equals(filterLower)) {
-                    continue;
-                }
-                sums.computeIfAbsent(creator, k -> new double[2]);
-                counts.computeIfAbsent(creator, k -> new long[2]);
-                sums.get(creator)[0] += u.getAmountVnd();
-                sums.get(creator)[1] += u.getCommissionVnd();
-                counts.get(creator)[0] += 1L;
-                counts.get(creator)[1] += u.getBonusCoins();
             }
 
             List<CreatorSummary> out = new ArrayList<>();
@@ -446,7 +505,7 @@ public class CouponService {
             }
             out.sort(Comparator.comparingDouble(CreatorSummary::totalRevenueVnd).reversed());
             return out;
-        } catch (SQLException e) {
+        } catch (Exception e) {
             e.printStackTrace();
             return List.of();
         }

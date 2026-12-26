@@ -54,7 +54,7 @@ public final class ReconcileCommand {
                 UUID playerUUID = null;
                 String resolvedName = playerName;
                 org.bukkit.entity.Player online = Bukkit.getPlayerExact(playerName);
-                if (online != null) {
+                if (online != null && online.getName().equals(playerName)) {
                     playerUUID = online.getUniqueId();
                     resolvedName = online.getName();
                 } else {
@@ -62,7 +62,7 @@ public final class ReconcileCommand {
                             plugin.getDatabaseService().getPlayerService().findByNameOrUuid(playerName);
                     if (lookup.ambiguous()) {
                         MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI (TRÙNG TÊN KHÁC HOA/THƯỜNG): Có "
-                                + lookup.candidates().size() + " tài khoản trùng với <white>" + playerName
+                                + lookup.candidates().size() + " tài khoản trùng với <white>" + MessageUtil.escapeUserInput(playerName)
                                 + "<color:#ff5555>. Hãy nhập ĐÚNG hoa/thường hoặc truyền thẳng UUID:");
                         for (org.simpmc.simppay.database.entities.SPPlayer c : lookup.candidates()) {
                             MessageUtil.sendMessage(sender, "<gray> - <yellow>" + c.getName() + " <dark_gray>(" + c.getUuid() + ")");
@@ -72,6 +72,9 @@ public final class ReconcileCommand {
                     if (lookup.player() != null && lookup.player().getUuid() != null) {
                         playerUUID = lookup.player().getUuid();
                         resolvedName = lookup.player().getName() != null ? lookup.player().getName() : playerName;
+                    } else if (online != null) {
+                        playerUUID = online.getUniqueId();
+                        resolvedName = online.getName();
                     } else {
                         OfflinePlayer offline = Bukkit.getOfflinePlayer(playerName);
                         if (offline != null && offline.hasPlayedBefore() && offline.getUniqueId() != null) {
@@ -81,7 +84,7 @@ public final class ReconcileCommand {
                     }
                 }
                 if (playerUUID == null) {
-                    MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Không tìm thấy người chơi <white>" + playerName
+                    MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Không tìm thấy người chơi <white>" + MessageUtil.escapeUserInput(playerName)
                             + " <color:#ff5555>trên server (chưa từng tham gia). Kiểm tra lại chính tả tên hoặc truyền thẳng UUID!");
                     return;
                 }
@@ -89,7 +92,7 @@ public final class ReconcileCommand {
                 // Step 1: JVM-wide atomic settlement guard + persistent DB dedup check
                 if (plugin.getPaymentService().isSettledRefIdClaimed(refId)
                         || plugin.getDatabaseService().getPaymentLogService().existsBankingRefIdOrOrderPrefix(refId)) {
-                    MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Mã giao dịch <white>" + refId
+                    MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Mã giao dịch <white>" + MessageUtil.escapeUserInput(refId)
                             + " <color:#ff5555>ĐÃ được quyết toán/tồn tại trong database! Không cộng trùng.");
                     return;
                 }
@@ -112,18 +115,18 @@ public final class ReconcileCommand {
                 }
 
                 if (result == null) {
-                    MessageUtil.sendMessage(sender, "<color:#ff5555>Không nhận được phản hồi từ cổng thanh toán cho mã <white>" + refId);
+                    MessageUtil.sendMessage(sender, "<color:#ff5555>Không nhận được phản hồi từ cổng thanh toán cho mã <white>" + MessageUtil.escapeUserInput(refId));
                     return;
                 }
 
                 if (result.getStatus() == PaymentStatus.EXIST) {
-                    MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Mã <white>" + refId + " <color:#ff5555>đã được quyết toán trước đó!");
+                    MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Mã <white>" + MessageUtil.escapeUserInput(refId) + " <color:#ff5555>đã được quyết toán trước đó!");
                     return;
                 }
 
                 if (result.getStatus() != PaymentStatus.SUCCESS) {
                     MessageUtil.sendMessage(sender, "<color:#ff5555>Cổng thanh toán báo trạng thái <yellow>"
-                            + result.getStatus() + " <color:#ff5555>(chưa thanh toán thành công) cho mã <white>" + refId
+                            + result.getStatus() + " <color:#ff5555>(chưa thanh toán thành công) cho mã <white>" + MessageUtil.escapeUserInput(refId)
                             + "<color:#ff5555>. Không cộng xu.");
                     return;
                 }
@@ -146,17 +149,25 @@ public final class ReconcileCommand {
                 // Re-check canonical audit refID against DB AND atomically claim it across the entire JVM
                 String finalRefId = detail.getRefID();
                 if (plugin.getDatabaseService().getPaymentLogService().existsBankingRefIdOrOrderPrefix(finalRefId)) {
-                    MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Giao dịch <white>" + finalRefId
+                    MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Giao dịch <white>" + MessageUtil.escapeUserInput(finalRefId)
                             + " <color:#ff5555>đã được ghi nhận trong database!");
                     return;
                 }
                 if (!plugin.getPaymentService().tryClaimSettledRefId(finalRefId)) {
-                    MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Giao dịch <white>" + finalRefId
+                    MessageUtil.sendMessage(sender, "<color:#ff5555>TỪ CHỐI: Giao dịch <white>" + MessageUtil.escapeUserInput(finalRefId)
                             + " <color:#ff5555>vừa được quyết toán bởi luồng khác! Không cộng trùng.");
                     return;
                 }
                 // Also claim the raw input refId (e.g., PayOS numeric orderCode or bare SePay orderCode)
                 plugin.getPaymentService().tryClaimSettledRefId(refId);
+                if (plugin.getPendingOrderRecoveryService() != null) {
+                    plugin.getPendingOrderRecoveryService().markTerminalByRefId(
+                            refId, org.simpmc.simppay.database.entities.ActivePendingOrder.STATUS_COMPLETED);
+                    if (!finalRefId.equals(refId)) {
+                        plugin.getPendingOrderRecoveryService().markTerminalByRefId(
+                                finalRefId, org.simpmc.simppay.database.entities.ActivePendingOrder.STATUS_COMPLETED);
+                    }
+                }
 
                 UUID paymentID = UUID.randomUUID();
                 Payment payment = new Payment(paymentID, playerUUID, detail);
@@ -177,7 +188,7 @@ public final class ReconcileCommand {
                         Bukkit.getPluginManager().callEvent(new PaymentSuccessEvent(payment)));
 
                 MessageUtil.sendMessage(sender, "<green><bold>✔ Đối soát thành công!</bold> <gray>Đã xác nhận thanh toán <green>"
-                        + String.format("%,dđ", Math.round(verifiedAmount)) + " <gray>(ref: <white>" + finalRefId
+                        + String.format("%,dđ", Math.round(verifiedAmount)) + " <gray>(ref: <white>" + MessageUtil.escapeUserInput(finalRefId)
                         + "<gray>) và cộng xu cho <yellow>" + resolvedName + "<gray>.");
             } finally {
                 inFlightRefs.remove(refId);

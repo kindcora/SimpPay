@@ -21,6 +21,7 @@ import java.util.Locale;
 public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
+            "help",
             "reload",
             "stats",
             "reconcile",
@@ -47,13 +48,13 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
             return true;
         }
         if (args.length == 0) {
-            MessageUtil.sendMessage(sender, "<color:#E7EE88>Cách dùng: <white>/" + label
-                    + " <reload|stats|reconcile|export|creator|migrateuuid|viewhistory|deleteplayer|reloadservermilestone|reloadplayermilestone|fakebank|fakecard>");
+            org.simpmc.simppay.util.HelpFormatter.sendAdminHelp(sender, label);
             return true;
         }
 
         String sub = args[0].toLowerCase(Locale.ROOT);
         switch (sub) {
+            case "help", "?", "huongdan" -> org.simpmc.simppay.util.HelpFormatter.sendAdminHelp(sender, label);
             case "reload" -> {
                 if (!checkPerm(sender, "simppay.admin.reload")) return true;
                 ReloadCommand.execute(sender);
@@ -180,7 +181,9 @@ public class SimpPayAdminCommand implements CommandExecutor, TabCompleter {
                     MessageUtil.sendMessage(sender, "<color:#ff0000>Từ Console hãy truyền tên người chơi: <white>/" + label + " fakecard <true|false> <tên_người_chơi>");
                 }
             }
-            default -> MessageUtil.sendMessage(sender, "<color:#ff0000>Lệnh phụ không hợp lệ: <white>" + args[0]);
+            default -> MessageUtil.sendMessage(sender, "<color:#ff5555>Lệnh phụ không hợp lệ: <white>"
+                    + MessageUtil.escapeUserInput(args[0])
+                    + " <gray>(Dùng <click:run_command:'/" + label + " help'><yellow>/" + label + " help</yellow></click> <gray>để xem danh sách lệnh)");
         }
         return true;
     }

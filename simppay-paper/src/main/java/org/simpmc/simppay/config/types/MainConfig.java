@@ -6,7 +6,8 @@ import org.simpmc.simppay.data.GuiType;
 
 @Configuration
 public class MainConfig {
-    public boolean debug = true;
+    @Comment("Bật log chi tiết (debug) ra console. Chỉ nên bật tạm thời khi cần kiểm tra lỗi, tắt (false) khi chạy server thật.")
+    public boolean debug = false;
     @Comment("Thời gian gọi API kiểm tra thẻ và giao dịch ngân hàng, tính theo giây")
     public int intervalApiCall = 5;
     @Comment("Thời gian làm mới cache, được sử dụng cho placeholder và menu, tính theo giây")

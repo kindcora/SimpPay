@@ -33,6 +33,7 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -119,9 +120,10 @@ public class PayosHandler implements PaymentHandler {
                 // If PayOS cancel failed or order was somehow paid, continue tracking/polling so no money is lost
             }
 
+            UUID qrRecipient = detail.isGift() ? detail.getGiftSenderUUID() : payment.getPlayerUUID();
             BankingData bankData = BankingData.builder()
                     .bin(request.getData().getBin())
-                    .playerUUID(payment.getPlayerUUID())
+                    .playerUUID(qrRecipient)
                     .desc(request.getData().getDescription())
                     .amount(request.getData().getAmount())
                     .url(request.getData().getCheckoutUrl())
@@ -130,6 +132,18 @@ public class PayosHandler implements PaymentHandler {
                     .build();
 
             if (plugin != null) {
+                if (plugin.getPendingOrderRecoveryService() != null) {
+                    BankingConfig bCfg = bankingConfigSupplier.get();
+                    int timeoutSec = bCfg != null && bCfg.bankingTimeout > 0 ? bCfg.bankingTimeout : 300;
+                    long now = System.currentTimeMillis();
+                    plugin.getPendingOrderRecoveryService().recordPending(
+                            payment,
+                            "PAYOS",
+                            org.simpmc.simppay.service.PendingOrderRecoveryService.resolveCurrentServerId(),
+                            now,
+                            now + (timeoutSec * 1000L)
+                    );
+                }
                 plugin.getPaymentService().getPayments().putIfAbsent(payment.getPaymentID(), payment);
                 plugin.getFoliaLib().getScheduler().runNextTick(task -> {
                     Bukkit.getPluginManager().callEvent(new PaymentQueueSuccessEvent(payment));

@@ -38,9 +38,10 @@ public class PaymentService {
     private final ConcurrentHashMap<String, UUID> activeCardSerials = new ConcurrentHashMap<>(); // serial -> payment id
     private final ConcurrentHashMap<UUID, UUID> playerBankingSessionPayment = new ConcurrentHashMap<>(); // Store player uuid and payment id
     private final ConcurrentHashMap<UUID, byte[]> playerBankQRCode = new ConcurrentHashMap<>(); // Store player uuid and VietQR map bytes
+    private final ConcurrentHashMap<UUID, org.simpmc.simppay.handler.banking.data.BankingData> playerActiveBankingData = new ConcurrentHashMap<>();
     private final Set<UUID> pendingCancelPaymentIds = ConcurrentHashMap.newKeySet();
-    private final Set<UUID> terminalClaimedPaymentIds = ConcurrentHashMap.newKeySet();
-    private final Set<String> settledBankingRefIds = ConcurrentHashMap.newKeySet();
+    private final org.simpmc.simppay.util.BoundedConcurrentSet<UUID> terminalClaimedPaymentIds = new org.simpmc.simppay.util.BoundedConcurrentSet<>(20_000);
+    private final org.simpmc.simppay.util.BoundedConcurrentSet<String> settledBankingRefIds = new org.simpmc.simppay.util.BoundedConcurrentSet<>(20_000);
 
     public PaymentService() {
         this(new HandlerRegistry());
@@ -149,6 +150,7 @@ public class PaymentService {
 
     public void clearPlayerBankCache(UUID playerUUID) {
         playerBankQRCode.remove(playerUUID);
+        playerActiveBankingData.remove(playerUUID);
         playerBankingSessionPayment.remove(playerUUID);
     }
 
@@ -162,6 +164,7 @@ public class PaymentService {
         }
         if (playerBankingSessionPayment.remove(playerUUID, expectedPaymentID)) {
             playerBankQRCode.remove(playerUUID);
+            playerActiveBankingData.remove(playerUUID);
         }
     }
 
@@ -216,8 +219,13 @@ public class PaymentService {
                 payments.remove(paymentID);
                 playerBankingSessionPayment.remove(playerUUID, paymentID);
                 playerBankQRCode.remove(playerUUID);
+                playerActiveBankingData.remove(playerUUID);
                 SPPlugin plugin = SPPlugin.getInstance();
                 if (plugin != null) {
+                    if (plugin.getPendingOrderRecoveryService() != null) {
+                        plugin.getPendingOrderRecoveryService().markTerminal(
+                                paymentID, org.simpmc.simppay.database.entities.ActivePendingOrder.STATUS_COMPLETED);
+                    }
                     if (plugin.getNetworkSyncService() != null) {
                         plugin.getNetworkSyncService().releaseBankingLock(playerUUID, paymentID);
                     }
@@ -237,9 +245,16 @@ public class PaymentService {
             payments.remove(paymentID);
             playerBankingSessionPayment.remove(playerUUID, paymentID);
             playerBankQRCode.remove(playerUUID);
+            playerActiveBankingData.remove(playerUUID);
             SPPlugin plugin = SPPlugin.getInstance();
-            if (plugin != null && plugin.getNetworkSyncService() != null) {
-                plugin.getNetworkSyncService().releaseBankingLock(playerUUID, paymentID);
+            if (plugin != null) {
+                if (plugin.getPendingOrderRecoveryService() != null) {
+                    plugin.getPendingOrderRecoveryService().markTerminal(
+                            paymentID, org.simpmc.simppay.database.entities.ActivePendingOrder.STATUS_CANCELLED);
+                }
+                if (plugin.getNetworkSyncService() != null) {
+                    plugin.getNetworkSyncService().releaseBankingLock(playerUUID, paymentID);
+                }
             }
             MessageUtil.debug("[PaymentService-Cancel] Confirmed cancelled " + payment);
             return CancelResult.CANCELLED;

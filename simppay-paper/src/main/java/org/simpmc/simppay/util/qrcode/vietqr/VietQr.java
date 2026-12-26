@@ -86,6 +86,39 @@ public class VietQr {
         return cs == null ? 0 : cs.length();
     }
 
+    private static final java.util.Map<String, String> BANK_BIN_NAMES = java.util.Map.ofEntries(
+            java.util.Map.entry("970422", "MB Bank (MB)"),
+            java.util.Map.entry("970436", "Vietcombank (VCB)"),
+            java.util.Map.entry("970407", "Techcombank (TCB)"),
+            java.util.Map.entry("970415", "VietinBank (CTG)"),
+            java.util.Map.entry("970418", "BIDV"),
+            java.util.Map.entry("970416", "ACB"),
+            java.util.Map.entry("970423", "TPBank"),
+            java.util.Map.entry("970432", "VPBank"),
+            java.util.Map.entry("970403", "Sacombank"),
+            java.util.Map.entry("970405", "Agribank"),
+            java.util.Map.entry("970448", "OCB"),
+            java.util.Map.entry("970441", "VIB"),
+            java.util.Map.entry("970437", "HDBank"),
+            java.util.Map.entry("970443", "SHB"),
+            java.util.Map.entry("970426", "MSB"),
+            java.util.Map.entry("970431", "Eximbank"),
+            java.util.Map.entry("970414", "OCEANBANK"),
+            java.util.Map.entry("970428", "Nam A Bank"),
+            java.util.Map.entry("970438", "BaoViet Bank"),
+            java.util.Map.entry("970454", "Viet Capital Bank (Timo/BVBank)"),
+            java.util.Map.entry("546034", "CAKE by VPBank"),
+            java.util.Map.entry("546035", "Ubank by VPBank")
+    );
+
+    public static String resolveBankDisplayName(String binOrName) {
+        if (binOrName == null || binOrName.isBlank()) {
+            return "Ngân hàng VietQR";
+        }
+        String trimmed = binOrName.trim();
+        return BANK_BIN_NAMES.getOrDefault(trimmed, trimmed);
+    }
+
     public static void main(String[] args) {
         getVietQr("970438", "0392025310", "100000", "test");
     }

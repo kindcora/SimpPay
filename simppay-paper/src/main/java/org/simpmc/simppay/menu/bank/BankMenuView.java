@@ -110,6 +110,46 @@ public class BankMenuView extends View {
             }
         }
 
+        SPPlugin plugin = SPPlugin.getInstance();
+        String activeCode = (plugin != null && plugin.getCouponService() != null)
+                ? plugin.getCouponService().getActiveCode(player.getUniqueId())
+                : null;
+        String codeLabel = (activeCode != null && !activeCode.isBlank()) ? activeCode : "Chưa có";
+
+        if (menuConfig.infoItem != null && hasLayoutChar(menuConfig.layout, 'I')) {
+            CoinsConfig coinsConfig = ConfigManager.getInstance().getConfig(CoinsConfig.class);
+            String provider = bankingConfig != null && bankingConfig.bankApi != null ? bankingConfig.bankApi.name() : "PAYOS";
+            double rate = coinsConfig != null ? coinsConfig.getEffectiveBankRatePer1000() : 1.0;
+            String rateStr = BigDecimal.valueOf(rate).stripTrailingZeros().toPlainString();
+            long streak = 0L;
+            if (plugin != null && plugin.getCacheDataService() != null) {
+                java.util.concurrent.atomic.AtomicLong cachedStreak =
+                        plugin.getCacheDataService().getPlayerStreakValue().get(player.getUniqueId());
+                if (cachedStreak != null) {
+                    streak = cachedStreak.get();
+                }
+            }
+            String happyHourStr = "<#64748B>Không có";
+            if (plugin != null && plugin.getHappyHourService() != null) {
+                var hh = plugin.getHappyHourService().getCurrentActive();
+                if (hh.isPresent()) {
+                    happyHourStr = "<#FBBF24><bold>" + hh.get().name() + " (+" + hh.get().formattedPercent()
+                            + "%, còn " + hh.get().formattedRemaining() + ")";
+                }
+            }
+            ItemStack infoStack = menuConfig.infoItem.clone()
+                    .replaceInLores("{provider}", provider)
+                    .replaceInLores("{rate}", rateStr)
+                    .replaceInLores("{streak}", String.valueOf(streak))
+                    .replaceInLores("{code}", codeLabel)
+                    .replaceInLores("{happy_hour}", happyHourStr)
+                    .getItemStack(player);
+            render.layoutSlot('I', infoStack).onClick(click -> {
+                click.closeForPlayer();
+                org.simpmc.simppay.util.HelpFormatter.sendPlayerHelp(click.getPlayer(), "bank");
+            });
+        }
+
         if (menuConfig.bundleItem != null && hasLayoutChar(menuConfig.layout, 'B')) {
             render.layoutSlot('B', menuConfig.bundleItem.getItemStack(player)).onClick(click -> {
                 click.closeForPlayer();
@@ -118,11 +158,6 @@ public class BankMenuView extends View {
         }
 
         if (menuConfig.couponItem != null && hasLayoutChar(menuConfig.layout, 'M')) {
-            SPPlugin plugin = SPPlugin.getInstance();
-            String activeCode = (plugin != null && plugin.getCouponService() != null)
-                    ? plugin.getCouponService().getActiveCode(player.getUniqueId())
-                    : null;
-            String codeLabel = (activeCode != null && !activeCode.isBlank()) ? activeCode : "Chưa có";
             ItemStack couponStack = menuConfig.couponItem.clone()
                     .replaceInLores("{code}", codeLabel)
                     .getItemStack(player);
@@ -154,6 +189,45 @@ public class BankMenuView extends View {
                 click.closeForPlayer();
                 CancelCommand.execute(click.getPlayer());
             });
+        }
+
+        // Pending rewards claim shortcut (shows automatically when player has unclaimed rewards)
+        long pendingCount = 0L;
+        if (plugin != null && plugin.getCacheDataService() != null) {
+            java.util.concurrent.atomic.AtomicLong cached =
+                    plugin.getCacheDataService().getPlayerPendingRewards().get(player.getUniqueId());
+            if (cached != null) {
+                pendingCount = cached.get();
+            }
+        }
+        if (menuConfig.claimItem != null) {
+            boolean hasG = hasLayoutChar(menuConfig.layout, 'G');
+            if (pendingCount > 0) {
+                ItemStack claimStack = menuConfig.claimItem.clone()
+                        .replaceStringInName("{count}", String.valueOf(pendingCount))
+                        .replaceInLores("{count}", String.valueOf(pendingCount))
+                        .getItemStack(player);
+                if (hasG) {
+                    render.layoutSlot('G', claimStack).onClick(click -> {
+                        click.closeForPlayer();
+                        if (plugin != null && plugin.getPendingRewardService() != null) {
+                            plugin.getPendingRewardService().tryDeliverForPlayer(click.getPlayer(), true);
+                        }
+                    });
+                } else {
+                    render.slot(4, claimStack).onClick(click -> {
+                        click.closeForPlayer();
+                        if (plugin != null && plugin.getPendingRewardService() != null) {
+                            plugin.getPendingRewardService().tryDeliverForPlayer(click.getPlayer(), true);
+                        }
+                    });
+                }
+            } else if (hasG && menuConfig.displayItems != null) {
+                DisplayItem filler = menuConfig.displayItems.getOrDefault('=', menuConfig.displayItems.get('#'));
+                if (filler != null) {
+                    render.layoutSlot('G', filler.getItemStack(player));
+                }
+            }
         }
     }
 

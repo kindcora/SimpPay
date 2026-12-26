@@ -116,15 +116,18 @@ final class PaperNativeAnvilSupport implements Listener {
         if (session == null || event.getView() != session.view()) {
             return;
         }
-        // Always cancel to prevent stealing or duplicating virtual GUI items
+        // Always cancel + DENY to prevent stealing or duplicating virtual GUI items via hotbar/offhand/drop swaps
         event.setCancelled(true);
+        event.setResult(org.bukkit.event.Event.Result.DENY);
 
         if (event.getRawSlot() != 2) {
+            player.updateInventory();
             return;
         }
         String rawText = session.view().getRenameText();
         String text = rawText != null ? rawText.trim() : "";
         if (!session.validator().test(text)) {
+            player.updateInventory();
             return;
         }
 
@@ -143,10 +146,11 @@ final class PaperNativeAnvilSupport implements Listener {
         Session session = activeSessions.get(player.getUniqueId());
         if (session != null && event.getView() == session.view()) {
             event.setCancelled(true);
+            event.setResult(org.bukkit.event.Event.Result.DENY);
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onInventoryClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) {
             return;
@@ -158,11 +162,35 @@ final class PaperNativeAnvilSupport implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onPlayerDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
+        Session session = activeSessions.remove(event.getEntity().getUniqueId());
+        if (session != null) {
+            session.view().getTopInventory().clear();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onPlayerQuit(PlayerQuitEvent event) {
         Session session = activeSessions.remove(event.getPlayer().getUniqueId());
         if (session != null) {
             session.view().getTopInventory().clear();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onPluginDisable(org.bukkit.event.server.PluginDisableEvent event) {
+        if (event.getPlugin() != SPPlugin.getInstance()) {
+            return;
+        }
+        for (Map.Entry<UUID, Session> entry : activeSessions.entrySet()) {
+            Session s = activeSessions.remove(entry.getKey());
+            if (s != null) {
+                s.view().getTopInventory().clear();
+                if (s.view().getPlayer() instanceof Player p && p.isOnline()) {
+                    p.closeInventory();
+                }
+            }
         }
     }
 }

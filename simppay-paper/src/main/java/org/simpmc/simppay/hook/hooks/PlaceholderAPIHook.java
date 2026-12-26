@@ -47,7 +47,8 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
         }
 
         // Server totals & global promo/happy-hour placeholders
-        switch (identifier.toLowerCase()) {
+        String lower = identifier.toLowerCase(java.util.Locale.ROOT);
+        switch (lower) {
             case "server_total":
                 return String.valueOf(cacheDataService.getServerTotalValue().get());
             case "server_total_formatted":
@@ -107,7 +108,6 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
         }
 
         UUID uuid = player.getUniqueId();
-        String lower = identifier.toLowerCase();
         if ("active_code".equals(lower)) {
             String code = plugin.getCouponService() != null ? plugin.getCouponService().getActiveCode(uuid) : null;
             return code != null ? code : "";
@@ -154,8 +154,30 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
         return value != null ? value.get() : 0L;
     }
 
-    private static String formatAmount(long amount) {
-        return String.format("%,d", amount);
+    /**
+     * Fast, zero-Formatter integer comma formatting for high-frequency scoreboard/hologram placeholder updates.
+     */
+    public static String formatAmount(long amount) {
+        String s = Long.toString(amount);
+        boolean neg = amount < 0;
+        int start = neg ? 1 : 0;
+        int len = s.length() - start;
+        if (len <= 3) {
+            return s;
+        }
+        StringBuilder sb = new StringBuilder(s.length() + (len - 1) / 3);
+        if (neg) {
+            sb.append('-');
+        }
+        int firstGroup = len % 3;
+        if (firstGroup == 0) {
+            firstGroup = 3;
+        }
+        sb.append(s, start, start + firstGroup);
+        for (int i = start + firstGroup; i < s.length(); i += 3) {
+            sb.append(',').append(s, i, i + 3);
+        }
+        return sb.toString();
     }
 
 }

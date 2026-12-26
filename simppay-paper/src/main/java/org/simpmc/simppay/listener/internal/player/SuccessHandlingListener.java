@@ -34,10 +34,17 @@ import java.util.concurrent.ConcurrentHashMap;
 // Handles all payment success/failure player effects, coin granting, bundle fulfillment,
 // coupon/creator redemption, Discord receipts, and cross-server sync.
 public class SuccessHandlingListener implements Listener {
-    private final Set<UUID> settledPayments = ConcurrentHashMap.newKeySet();
+    private final org.simpmc.simppay.util.BoundedConcurrentSet<UUID> settledPayments = new org.simpmc.simppay.util.BoundedConcurrentSet<>(20_000);
 
     public SuccessHandlingListener(SPPlugin plugin) {
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
+    }
+
+    private static UUID resolveSessionOwner(org.simpmc.simppay.model.detail.PaymentDetail detail, UUID recipientUUID) {
+        if (detail instanceof BankingDetail bd && bd.isGift()) {
+            return bd.getGiftSenderUUID();
+        }
+        return recipientUUID;
     }
 
     @EventHandler
@@ -49,14 +56,20 @@ public class SuccessHandlingListener implements Listener {
         if (event.getPaymentType() == PaymentType.CARD) {
             plugin.getPaymentService().releaseCardSession(event.getPayment());
         } else if (event.getPaymentType() == PaymentType.BANKING) {
-            plugin.getPaymentService().clearPlayerBankCache(event.getPlayerUUID(), event.getPaymentID());
-            if (plugin.getNetworkSyncService() != null) {
-                plugin.getFoliaLib().getScheduler().runAsync(task ->
-                        plugin.getNetworkSyncService().releaseBankingLock(event.getPlayerUUID(), event.getPaymentID()));
-            }
-            Player player = Bukkit.getPlayer(event.getPlayerUUID());
-            if (player != null) {
-                plugin.getFoliaLib().getScheduler().runAtEntity(player, task -> player.updateInventory());
+            UUID sessionOwner = resolveSessionOwner(event.getPaymentDetail(), event.getPlayerUUID());
+            plugin.getPaymentService().clearPlayerBankCache(sessionOwner, event.getPaymentID());
+            plugin.getFoliaLib().getScheduler().runAsync(task -> {
+                if (plugin.getPendingOrderRecoveryService() != null) {
+                    plugin.getPendingOrderRecoveryService().markTerminal(
+                            event.getPaymentID(), org.simpmc.simppay.database.entities.ActivePendingOrder.STATUS_COMPLETED);
+                }
+                if (plugin.getNetworkSyncService() != null) {
+                    plugin.getNetworkSyncService().releaseBankingLock(sessionOwner, event.getPaymentID());
+                }
+            });
+            Player ownerPlayer = Bukkit.getPlayer(sessionOwner);
+            if (ownerPlayer != null) {
+                plugin.getFoliaLib().getScheduler().runAtEntity(ownerPlayer, task -> ownerPlayer.updateInventory());
             }
         }
     }
@@ -69,18 +82,24 @@ public class SuccessHandlingListener implements Listener {
         plugin.getPaymentService().getPayments().remove(event.getPaymentID());
 
         if (event.getPaymentType() == PaymentType.BANKING) {
-            plugin.getPaymentService().clearPlayerBankCache(event.getPlayerUUID(), event.getPaymentID());
-            if (plugin.getNetworkSyncService() != null) {
-                plugin.getFoliaLib().getScheduler().runAsync(task ->
-                        plugin.getNetworkSyncService().releaseBankingLock(event.getPlayerUUID(), event.getPaymentID()));
-            }
-            Player player = Bukkit.getPlayer(event.getPlayerUUID());
-            if (player != null) {
-                plugin.getFoliaLib().getScheduler().runAtEntity(player, task -> player.updateInventory());
+            UUID sessionOwner = resolveSessionOwner(event.getPaymentDetail(), event.getPlayerUUID());
+            plugin.getPaymentService().clearPlayerBankCache(sessionOwner, event.getPaymentID());
+            plugin.getFoliaLib().getScheduler().runAsync(task -> {
+                if (plugin.getPendingOrderRecoveryService() != null) {
+                    plugin.getPendingOrderRecoveryService().markTerminal(
+                            event.getPaymentID(), org.simpmc.simppay.database.entities.ActivePendingOrder.STATUS_FAILED);
+                }
+                if (plugin.getNetworkSyncService() != null) {
+                    plugin.getNetworkSyncService().releaseBankingLock(sessionOwner, event.getPaymentID());
+                }
+            });
+            Player ownerPlayer = Bukkit.getPlayer(sessionOwner);
+            if (ownerPlayer != null) {
+                plugin.getFoliaLib().getScheduler().runAtEntity(ownerPlayer, task -> ownerPlayer.updateInventory());
             }
             if (config != null) {
-                MessageUtil.sendMessage(event.getPlayerUUID(), config.cancelBanking);
-                playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.FAILED);
+                MessageUtil.sendMessage(sessionOwner, config.cancelBanking);
+                playConfiguredSound(sessionOwner, config, PaymentStatus.FAILED);
             }
         } else if (event.getPaymentType() == PaymentType.CARD) {
             plugin.getPaymentService().releaseCardSession(event.getPayment());
@@ -107,8 +126,23 @@ public class SuccessHandlingListener implements Listener {
             playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.SUCCESS);
         }
         if (event.getPaymentType() == PaymentType.BANKING) {
-            MessageUtil.sendMessage(event.getPlayerUUID(), config.successPayment.replace("<amount>", formattedAmount));
-            playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.SUCCESS);
+            if (event.getPaymentDetail() instanceof BankingDetail bd && bd.isGift()) {
+                OfflinePlayer recipient = Bukkit.getOfflinePlayer(event.getPlayerUUID());
+                String recipientName = recipient.getName() != null ? recipient.getName() : event.getPlayerUUID().toString();
+                String senderName = bd.getGiftSenderName() != null && !bd.getGiftSenderName().isBlank()
+                        ? bd.getGiftSenderName()
+                        : bd.getGiftSenderUUID().toString();
+                MessageUtil.sendMessage(bd.getGiftSenderUUID(), "<green><bold>🎁 Tặng quà thành công!</bold> <gray>Đã nạp <green>"
+                        + formattedAmount + "đ <gray>tặng cho <yellow>" + recipientName + "<gray>!");
+                playConfiguredSound(bd.getGiftSenderUUID(), config, PaymentStatus.SUCCESS);
+
+                MessageUtil.sendMessage(event.getPlayerUUID(), "<gold><bold>🎁 Bạn vừa nhận được quà nạp tiền!</bold> <yellow>"
+                        + senderName + " <gray>đã nạp tặng bạn <green><bold>" + formattedAmount + "đ</bold><gray>!");
+                playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.SUCCESS);
+            } else {
+                MessageUtil.sendMessage(event.getPlayerUUID(), config.successPayment.replace("<amount>", formattedAmount));
+                playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.SUCCESS);
+            }
         }
     }
 
@@ -148,13 +182,16 @@ public class SuccessHandlingListener implements Listener {
             String appliedCouponCode = null;
             String appliedCreator = null;
 
+            // For gifts, track buyer's IP hash so Anti-Alt IP limits cannot be bypassed by gifting from an alt
+            UUID ipSourceUUID = resolveSessionOwner(event.getPaymentDetail(), playerUUID);
             String playerIpHash = null;
-            if (finalTarget instanceof Player onlinePlayer) {
-                playerIpHash = org.simpmc.simppay.util.IpSecurityUtil.resolveTrackedIpHash(onlinePlayer);
+            Player onlineIpSource = Bukkit.getPlayer(ipSourceUUID);
+            if (onlineIpSource != null) {
+                playerIpHash = org.simpmc.simppay.util.IpSecurityUtil.resolveTrackedIpHash(onlineIpSource);
             }
             if (playerIpHash == null && plugin.getDatabaseService() != null && plugin.getDatabaseService().getPlayerService() != null) {
                 org.simpmc.simppay.database.entities.SPPlayer dbPlayer =
-                        plugin.getDatabaseService().getPlayerService().findByUuid(playerUUID);
+                        plugin.getDatabaseService().getPlayerService().findByUuid(ipSourceUUID);
                 if (dbPlayer != null) {
                     playerIpHash = dbPlayer.getLastIpHash();
                 }
@@ -180,16 +217,14 @@ public class SuccessHandlingListener implements Listener {
 
                 if (requestedBundleId != null && !requestedBundleId.isBlank() && plugin.getBundleService() != null) {
                     BundleService bundleService = plugin.getBundleService();
-                    BundleService.BundleCheckResult eligibility = bundleService.checkPurchaseAllowed(
-                            playerUUID, playerIpHash, requestedBundleId, System.currentTimeMillis());
-                    BundlesConfig.BundleEntry bundle = eligibility.allowed() ? eligibility.bundle() : null;
                     long paidLong = Math.round(paidAmount);
+                    BundleService.BundleCheckResult claim = bundleService.tryClaimPurchase(
+                            paymentID, playerUUID, playerName, requestedBundleId, paidAmount, playerIpHash, System.currentTimeMillis());
+                    BundlesConfig.BundleEntry bundle = claim.allowed() ? claim.bundle() : null;
                     if (bundle != null && paidLong >= bundle.getPriceVnd()) {
                         fulfilledBundle = true;
-                        appliedBundleId = eligibility.bundleId();
+                        appliedBundleId = claim.bundleId();
                         appliedBundleName = bundle.getDisplayName() != null ? bundle.getDisplayName() : appliedBundleId;
-                        bundleService.recordPurchase(
-                                paymentID, playerUUID, playerName, appliedBundleId, paidAmount, playerIpHash, System.currentTimeMillis());
 
                         if (bundle.isGiveBaseCoins()) {
                             baseCoins += coinsConfig.calculateBankCoins(bundle.getPriceVnd());
@@ -223,9 +258,7 @@ public class SuccessHandlingListener implements Listener {
                         MessageUtil.sendMessage(playerUUID, "<green><bold>🎁 Mua gói thành công:</bold> "
                                 + appliedBundleName + " <gray>(<green>" + String.format("%,dđ", paidLong) + "<gray>)!");
                     } else {
-                        String reason = !eligibility.allowed()
-                                ? "Bundle '" + requestedBundleId + "' ineligible at settlement (" + eligibility.errorMessage() + ")"
-                                : "Paid " + paidLong + "đ < bundle price " + bundle.getPriceVnd() + "đ";
+                        String reason = "Bundle '" + requestedBundleId + "' ineligible at settlement (" + claim.errorMessage() + ")";
                         String auditMsg = "Bundle fallback for payment=" + paymentID + ", player=" + playerName
                                 + " (" + playerUUID + "): " + reason + ". Falling back to standard coin conversion so no money is lost.";
                         plugin.getLogger().warning("[SimpPay-Audit] " + auditMsg);
@@ -243,9 +276,16 @@ public class SuccessHandlingListener implements Listener {
                 // Apply coupon / creator affiliate code if attached to this deposit
                 String couponCode = bankDetail.getCouponCode();
                 if (couponCode != null && !couponCode.isBlank() && plugin.getCouponService() != null) {
-                    CouponService.RedemptionResult redemption = plugin.getCouponService().redeemOnSuccess(
-                            paymentID, playerUUID, playerName, playerIpHash, couponCode, paidAmount, baseCoins, java.time.ZonedDateTime.now());
+                    boolean buyerSelfRef = bankDetail.isGift()
+                            && plugin.getCouponService().isCreatorSelfReferral(couponCode, bankDetail.getGiftSenderName());
+                    CouponService.RedemptionResult redemption = buyerSelfRef
+                            ? CouponService.RedemptionResult.none()
+                            : plugin.getCouponService().redeemOnSuccess(
+                                    paymentID, playerUUID, playerName, playerIpHash, couponCode, paidAmount, baseCoins, java.time.ZonedDateTime.now());
                     if (redemption.applied()) {
+                        if (bankDetail.isGift() && bankDetail.getGiftSenderUUID() != null) {
+                            plugin.getCouponService().clearActiveCodeIfLimited(bankDetail.getGiftSenderUUID(), redemption.code());
+                        }
                         appliedCouponCode = redemption.code();
                         appliedCreator = redemption.creatorName();
                         couponBonusCoins = Math.max(0L, redemption.bonusCoins());
@@ -383,8 +423,9 @@ public class SuccessHandlingListener implements Listener {
             playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.PENDING);
         }
         if (event.getPaymentType() == PaymentType.BANKING) {
-            MessageUtil.sendMessage(event.getPlayerUUID(), config.pendingBank);
-            playConfiguredSound(event.getPlayerUUID(), config, PaymentStatus.PENDING);
+            UUID notifyTarget = resolveSessionOwner(event.getPaymentDetail(), event.getPlayerUUID());
+            MessageUtil.sendMessage(notifyTarget, config.pendingBank);
+            playConfiguredSound(notifyTarget, config, PaymentStatus.PENDING);
         }
     }
 

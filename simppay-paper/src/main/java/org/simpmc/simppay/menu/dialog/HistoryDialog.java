@@ -53,20 +53,28 @@ public final class HistoryDialog {
         int page = Math.max(0, Math.min(requestedPage, totalPages - 1));
 
         Component title = MessageUtil.getComponentParsed(
-                "<gradient:#E34949:#D8DB5C><bold>SimpPay</bold> <white>— Lịch Sử Nạp (" + (page + 1) + "/" + totalPages + ")", player);
+                "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#64748B>┃ <white>Lịch Sử Nạp (" + (page + 1) + "/" + totalPages + ")", player);
 
         List<Component> body = new ArrayList<>();
         body.add(MessageUtil.getComponentParsed(
-                "<gray>Tổng nạp: <green><bold>" + String.format("%,.0fđ", totalAmount)
-                        + "</bold></green> <gray>| Tổng số giao dịch: <white>" + records.size(), player));
+                "<#94A3B8>▸ Tổng nạp: <#34D399><bold>" + String.format("%,.0fđ", totalAmount)
+                        + "</bold> <#475569>┃ <#94A3B8>Số giao dịch: <white><bold>" + records.size(), player));
 
         if (records.isEmpty()) {
-            body.add(MessageUtil.getComponentParsed("<yellow>Bạn chưa có giao dịch nạp nào.", player));
-            return PaperDialogSupport.showNotice(
+            body.add(MessageUtil.getComponentParsed("<#FBBF24>Bạn chưa có giao dịch nạp nào. Hãy bấm <white>Nạp VietQR <#FBBF24>để bắt đầu!", player));
+            List<DialogButtonSpec> emptyBtns = List.of(new DialogButtonSpec(
+                    MessageUtil.getComponentParsed("<#34D399><bold>✦ Mở Nạp VietQR", player),
+                    MessageUtil.getComponentParsed("<#94A3B8>Mở giao diện nạp xu & gói nạp", player),
+                    160,
+                    (view, p) -> BankDialog.openMainDialog(p)
+            ));
+            return PaperDialogSupport.showMultiAction(
                     player,
                     title,
                     body,
-                    DialogButtonSpec.closeButton(MessageUtil.getComponentParsed("<gray>Đóng", player), 120)
+                    emptyBtns,
+                    DialogButtonSpec.closeButton(MessageUtil.getComponentParsed("<#94A3B8>Đóng", player), 120),
+                    1
             );
         }
 
@@ -74,13 +82,13 @@ public final class HistoryDialog {
         int end = Math.min(records.size(), start + PAGE_SIZE);
         for (int i = start; i < end; i++) {
             PaymentRecord r = records.get(i);
-            String typeLabel = r.getPaymentType() == PaymentType.BANKING ? "<aqua>[BANK]" : "<gold>[CARD]";
+            String typeLabel = r.getPaymentType() == PaymentType.BANKING ? "<#38BDF8><bold>[BANK]</bold>" : "<#FBBF24><bold>[CARD]</bold>";
             String time = r.getTimestamp() != null
                     ? CalendarUtil.getFormattedTimestamp(r.getTimestamp().getTime())
                     : "?";
-            String line = typeLabel + " <green>" + String.format("%,.0fđ", r.getAmount())
-                    + " <gray>| <white>" + (r.getProvider() != null ? r.getProvider() : "?")
-                    + " <gray>| " + time;
+            String line = typeLabel + " <#34D399><bold>" + String.format("%,.0fđ", r.getAmount())
+                    + "</bold> <#475569>┃ <white>" + (r.getProvider() != null ? r.getProvider() : "?")
+                    + " <#475569>┃ <#94A3B8>" + time;
             body.add(MessageUtil.getComponentParsed(line, player));
         }
 
@@ -88,37 +96,34 @@ public final class HistoryDialog {
         if (page > 0) {
             int prevPage = page - 1;
             navButtons.add(new DialogButtonSpec(
-                    MessageUtil.getComponentParsed("<yellow>← Trang trước", player),
+                    MessageUtil.getComponentParsed("<#FBBF24>‹ Trang trước", player),
                     null,
-                    120,
+                    130,
                     (view, p) -> showPage(p, records, totalAmount, prevPage)
             ));
         }
         if (page < totalPages - 1) {
             int nextPage = page + 1;
             navButtons.add(new DialogButtonSpec(
-                    MessageUtil.getComponentParsed("<yellow>Trang sau →", player),
+                    MessageUtil.getComponentParsed("<#FBBF24>Trang sau ›", player),
                     null,
-                    120,
+                    130,
                     (view, p) -> showPage(p, records, totalAmount, nextPage)
             ));
         }
-
-        if (navButtons.isEmpty()) {
-            return PaperDialogSupport.showNotice(
-                    player,
-                    title,
-                    body,
-                    DialogButtonSpec.closeButton(MessageUtil.getComponentParsed("<gray>Đóng", player), 120)
-            );
-        }
+        navButtons.add(new DialogButtonSpec(
+                MessageUtil.getComponentParsed("<#34D399>← Quay lại Nạp VietQR", player),
+                MessageUtil.getComponentParsed("<#94A3B8>Mở giao diện nạp xu & gói nạp", player),
+                160,
+                (view, p) -> BankDialog.openMainDialog(p)
+        ));
 
         return PaperDialogSupport.showMultiAction(
                 player,
                 title,
                 body,
                 navButtons,
-                DialogButtonSpec.closeButton(MessageUtil.getComponentParsed("<gray>Đóng", player), 120),
+                DialogButtonSpec.closeButton(MessageUtil.getComponentParsed("<#94A3B8>Đóng", player), 120),
                 2
         );
     }

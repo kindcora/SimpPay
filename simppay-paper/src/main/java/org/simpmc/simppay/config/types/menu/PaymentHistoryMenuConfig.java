@@ -15,7 +15,7 @@ import java.util.Map;
 @Folder("menus")
 public class PaymentHistoryMenuConfig {
     @Comment("Title có hỗ trợ PlaceholderAPI")
-    public String title = "<gold>Lịch sử nạp";
+    public String title = "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#64748B>┃ <white>Lịch Sử Nạp";
 
     public List<String> layout = Arrays.asList(
             "#########",
@@ -29,7 +29,7 @@ public class PaymentHistoryMenuConfig {
     @Comment({"Map ký tự -> item hiển thị", "'O' là vị trí hiển thị giao dịch"})
     public Map<Character, DisplayItem> displayItems = Map.of(
             '#', DisplayItem.builder()
-                    .material(Material.GRAY_STAINED_GLASS_PANE)
+                    .material(Material.BLACK_STAINED_GLASS_PANE)
                     .role(RoleType.NONE)
                     .name(" ")
                     .amount(1)
@@ -39,11 +39,11 @@ public class PaymentHistoryMenuConfig {
                     .amount(1)
                     .material(Material.ARROW)
                     .role(RoleType.PREV_PAGE)
-                    .name("<green>‹ Quay lại")
-                    .lores(List.of(" "))
+                    .name("<#FBBF24><bold>‹ Trang trước")
+                    .lores(List.of("<#94A3B8>Xem các giao dịch mới hơn"))
                     .build(),
             'W', DisplayItem.builder()
-                    .material(Material.WHITE_STAINED_GLASS_PANE)
+                    .material(Material.GRAY_STAINED_GLASS_PANE)
                     .amount(1)
                     .role(RoleType.NONE)
                     .name(" ")
@@ -52,32 +52,36 @@ public class PaymentHistoryMenuConfig {
                     .material(Material.ARROW)
                     .amount(1)
                     .role(RoleType.NEXT_PAGE)
-                    .name("<green>Tiếp theo ›")
-                    .lores(List.of(" "))
+                    .name("<#FBBF24><bold>Trang sau ›")
+                    .lores(List.of("<#94A3B8>Xem các giao dịch cũ hơn"))
                     .build()
     );
 
     public DisplayItem cardItem = DisplayItem.builder()
             .material(Material.EMERALD)
             .amount(1)
-            .name("<white>Thẻ:<color:#24d65d> {card_type} {amount}")
+            .name("<#FBBF24><bold>✦ Thẻ {card_type}</bold> <#475569>┃ <#34D399><bold>{amount}")
             .lores(List.of(
-                    "  <color:#83E349>○<white> Thời gian: <color:#54EDC4>{time}",
-                    "  <color:#83E349>○<white> Số serial: <color:#54EDC4>{serial}",
-                    "  <color:#83E349>○<white> Mã thẻ: <color:#54EDC4>{pin}",
-                    "  <color:#83E349>○<white> Cổng nạp: <color:#54EDC4>{api}",
-                    "  <color:#83E349>○<white> Mã giao dịch: <color:#54EDC4>{transaction_id}"
+                    "<#334155>━━━━━━━━━━━━━━━━━━━━━",
+                    "<#94A3B8>▸ Thời gian: <#38BDF8>{time}",
+                    "<#94A3B8>▸ Số serial: <white>{serial}",
+                    "<#94A3B8>▸ Mã thẻ: <white>{pin}",
+                    "<#94A3B8>▸ Cổng nạp: <#FBBF24>{api}",
+                    "<#94A3B8>▸ Mã GD: <#64748B>{transaction_id}",
+                    "<#334155>━━━━━━━━━━━━━━━━━━━━━"
             ))
             .build();
 
     public DisplayItem bankItem = DisplayItem.builder()
             .material(Material.DIAMOND)
             .amount(1)
-            .name("<white>Banking:<color:#24d65d> {amount}")
+            .name("<#38BDF8><bold>✦ VietQR Banking</bold> <#475569>┃ <#34D399><bold>{amount}")
             .lores(List.of(
-                    "  <color:#83E349>○<white> Thời gian: <color:#54EDC4>{time}",
-                    "  <color:#83E349>○<white> Cổng nạp: <color:#54EDC4>{api}",
-                    "  <color:#83E349>○<white> Mã giao dịch: <color:#54EDC4>{transaction_id}"
+                    "<#334155>━━━━━━━━━━━━━━━━━━━━━",
+                    "<#94A3B8>▸ Thời gian: <#38BDF8>{time}",
+                    "<#94A3B8>▸ Cổng nạp: <#FBBF24>{api}",
+                    "<#94A3B8>▸ Mã GD: <#64748B>{transaction_id}",
+                    "<#334155>━━━━━━━━━━━━━━━━━━━━━"
             ))
             .build();
 }

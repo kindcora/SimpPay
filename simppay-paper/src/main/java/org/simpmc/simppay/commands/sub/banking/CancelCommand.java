@@ -23,6 +23,12 @@ public class CancelCommand {
             MessageUtil.sendMessage(player, messageConfig.noExistBankingSession);
             return;
         }
+        long waitMs = org.simpmc.simppay.util.CommandRateLimiter.tryAcquire(playerUUID, "bank:cancel", 3_000L);
+        if (waitMs > 0L) {
+            long sec = Math.max(1L, (waitMs + 999L) / 1000L);
+            MessageUtil.sendMessage(player, "<yellow>Vui lòng đợi <white>" + sec + " giây <yellow>trước khi thử hủy lại!");
+            return;
+        }
 
         plugin.getFoliaLib().getScheduler().runAsync(task -> {
             PaymentService.CancelResult result = plugin.getPaymentService().cancelPlayerQRSession(playerUUID);

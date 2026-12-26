@@ -45,16 +45,16 @@ public final class CardDialog {
         }
 
         Component title = MessageUtil.getComponentParsed(
-                "<gradient:#E34949:#D8DB5C><bold>SimpPay</bold> <white>— Chọn Nhà Mạng", player);
+                "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#64748B>┃ <white>Chọn Nhà Mạng", player);
         List<Component> body = List.of(
-                MessageUtil.getComponentParsed("<gray>Chọn nhà mạng / loại thẻ cào bạn muốn nạp:", player)
+                MessageUtil.getComponentParsed("<#94A3B8>Chọn nhà mạng / loại thẻ cào bạn muốn nạp:", player)
         );
         List<DialogButtonSpec> buttons = new ArrayList<>();
         for (CardType type : enabledTypes) {
             buttons.add(new DialogButtonSpec(
-                    MessageUtil.getComponentParsed("<yellow><bold>" + type.name(), player),
-                    MessageUtil.getComponentParsed("<gray>Chọn nạp thẻ <white>" + type.name(), player),
-                    140,
+                    MessageUtil.getComponentParsed("<#FBBF24><bold>✦ " + type.name(), player),
+                    MessageUtil.getComponentParsed("<#94A3B8>Chọn nạp thẻ <white>" + type.name(), player),
+                    145,
                     (view, p) -> openPriceDialog(p, type)
             ));
         }
@@ -64,7 +64,7 @@ public final class CardDialog {
                 title,
                 body,
                 buttons,
-                DialogButtonSpec.closeButton(MessageUtil.getComponentParsed("<gray>Đóng", player), 120),
+                DialogButtonSpec.closeButton(MessageUtil.getComponentParsed("<#94A3B8>Đóng", player), 120),
                 2
         );
     }
@@ -72,27 +72,27 @@ public final class CardDialog {
     private static boolean openPriceDialog(Player player, CardType cardType) {
         CoinsConfig coinsConfig = ConfigManager.getInstance().getConfig(CoinsConfig.class);
         Component title = MessageUtil.getComponentParsed(
-                "<gradient:#E34949:#D8DB5C><bold>SimpPay</bold> <white>— Mệnh Giá " + cardType.name(), player);
+                "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#64748B>┃ <white>Mệnh Giá " + cardType.name(), player);
         List<Component> body = List.of(
                 MessageUtil.getComponentParsed(
-                        "<gray>Nhà mạng: <yellow>" + cardType.name()
-                                + " <gray>| Lưu ý: Chọn đúng mệnh giá in trên thẻ.", player)
+                        "<#94A3B8>▸ Nhà mạng: <#FBBF24><bold>" + cardType.name()
+                                + "</bold> <#475569>┃ <#94A3B8>Lưu ý: Chọn đúng mệnh giá in trên thẻ.", player)
         );
         List<DialogButtonSpec> buttons = new ArrayList<>();
         for (CardPrice price : CardPrice.values()) {
             long coins = coinsConfig != null ? coinsConfig.calculateCardCoins(price) : 0L;
             String priceText = String.format("%,dđ", price.getValue());
             buttons.add(new DialogButtonSpec(
-                    MessageUtil.getComponentParsed("<green><bold>" + priceText + "</bold> <gray>(<yellow>" + coins + " xu<gray>)", player),
-                    MessageUtil.getComponentParsed("<gray>Nạp thẻ " + cardType.name() + " " + priceText, player),
-                    150,
+                    MessageUtil.getComponentParsed("<#34D399><bold>" + priceText + "</bold> <#64748B>(<#FBBF24>" + coins + " xu<#64748B>)", player),
+                    MessageUtil.getComponentParsed("<#94A3B8>Nạp thẻ " + cardType.name() + " " + priceText, player),
+                    155,
                     (view, p) -> openSerialPinDialog(p, cardType, price)
             ));
         }
         DialogButtonSpec backBtn = new DialogButtonSpec(
-                MessageUtil.getComponentParsed("<gray>← Chọn lại nhà mạng", player),
+                MessageUtil.getComponentParsed("<#94A3B8>← Chọn lại nhà mạng", player),
                 null,
-                140,
+                145,
                 (view, p) -> openTelcoDialog(p)
         );
         return PaperDialogSupport.showMultiAction(player, title, body, buttons, backBtn, 2);
@@ -100,7 +100,7 @@ public final class CardDialog {
 
     private static boolean openSerialPinDialog(Player player, CardType cardType, CardPrice price) {
         Component title = MessageUtil.getComponentParsed(
-                "<gradient:#E34949:#D8DB5C><bold>SimpPay</bold> <white>— Nhập Mã Thẻ", player);
+                "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#64748B>┃ <white>Nhập Mã Thẻ", player);
         List<Component> body = List.of(
                 MessageUtil.getComponentParsed(
                         "<gray>Thẻ: <yellow>" + cardType.name() + " <green>" + String.format("%,dđ", price.getValue())

@@ -42,12 +42,12 @@ public final class BundleDialog {
         Component title = MessageUtil.getComponentParsed(
                 cfg.menuTitle != null && !cfg.menuTitle.isBlank()
                         ? cfg.menuTitle
-                        : "<gradient:#F59E0B:#EF4444><bold>SimpPay</bold> <white>Gói Nạp Đặc Biệt",
+                        : "<gradient:#FF5F6D:#FFC371><bold>✦ SimpPay</bold></gradient> <#64748B>┃ <white>Gói Nạp Đặc Biệt",
                 player);
 
         List<Component> body = List.of(
                 MessageUtil.getComponentParsed(
-                        "<gray>Chọn gói nạp bên dưới để xem chi tiết quyền lợi và tạo mã <aqua>VietQR <gray>ngay lập tức!",
+                        "<#94A3B8>Chọn gói nạp bên dưới để xem chi tiết quyền lợi và tạo mã <#38BDF8>VietQR <#94A3B8>ngay lập tức!",
                         player)
         );
 
@@ -63,12 +63,12 @@ public final class BundleDialog {
                     + (bundle.isGiveBaseCoins() && coinsConfig != null ? coinsConfig.calculateBankCoins(bundle.getPriceVnd()) : 0L);
 
             Component label = MessageUtil.getComponentParsed(
-                    displayName + " <gray>(<green>" + priceText + "<gray>)", player);
+                    displayName + " <#64748B>(<#34D399>" + priceText + "<#64748B>)", player);
 
             StringBuilder tip = new StringBuilder();
-            tip.append("<gray>Giá gói: <green><bold>").append(priceText);
+            tip.append("<#94A3B8>▸ Giá gói: <#34D399><bold>").append(priceText);
             if (totalCoins > 0L) {
-                tip.append("\n<gray>Xu đi kèm: <yellow>+").append(String.format("%,d xu", totalCoins));
+                tip.append("\n<#94A3B8>▸ Xu đi kèm: <#FBBF24><bold>+").append(String.format("%,d xu", totalCoins));
             }
             if (bundle.getDescription() != null) {
                 for (String line : bundle.getDescription()) {
@@ -83,14 +83,14 @@ public final class BundleDialog {
         }
 
         buttons.add(new DialogButtonSpec(
-                MessageUtil.getComponentParsed("<gray>← Quay lại Nạp Xu", player),
-                MessageUtil.getComponentParsed("<gray>Quay về giao diện chọn mệnh giá nạp xu", player),
+                MessageUtil.getComponentParsed("<#94A3B8>← Quay lại Nạp Xu", player),
+                MessageUtil.getComponentParsed("<#94A3B8>Quay về giao diện chọn mệnh giá nạp xu", player),
                 160,
                 (view, p) -> BankDialog.openMainDialog(p)
         ));
 
         DialogButtonSpec exit = DialogButtonSpec.closeButton(
-                MessageUtil.getComponentParsed("<gray>Đóng", player), 120);
+                MessageUtil.getComponentParsed("<#94A3B8>Đóng", player), 120);
 
         return PaperDialogSupport.showMultiAction(player, title, body, buttons, exit, 2);
     }
@@ -105,7 +105,7 @@ public final class BundleDialog {
                 + (bundle.isGiveBaseCoins() && coinsConfig != null ? coinsConfig.calculateBankCoins(bundle.getPriceVnd()) : 0L);
 
         Component title = MessageUtil.getComponentParsed(
-                "<gold><bold>Xác nhận mua gói:</bold> " + (bundle.getDisplayName() != null ? bundle.getDisplayName() : bundleId),
+                "<gradient:#FF5F6D:#FFC371><bold>✦ Xác Nhận Gói:</bold></gradient> " + (bundle.getDisplayName() != null ? bundle.getDisplayName() : bundleId),
                 player);
 
         List<Component> body = new ArrayList<>();
