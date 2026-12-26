@@ -32,8 +32,11 @@ public class MessageUtil {
             taskMessage(message, (Player) sender);
         } else {
             SPPlugin plugin = SPPlugin.getInstance();
+            String plain = MiniMessage.miniMessage().stripTags(message);
             if (plugin != null) {
-                plugin.getLogger().info(message);
+                plugin.getLogger().info(plain);
+            } else {
+                sender.sendMessage(plain);
             }
         }
     }

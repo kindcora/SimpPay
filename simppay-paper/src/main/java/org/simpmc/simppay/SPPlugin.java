@@ -89,6 +89,7 @@ public final class SPPlugin extends JavaPlugin {
     @Override
     public void onLoad() {
         PacketEvents.setAPI(SpigotPacketEventsBuilder.build(this));
+        PacketEvents.getAPI().getSettings().checkForUpdates(false).bStats(false);
         PacketEvents.getAPI().load();
         commandHandler = new CommandHandler(this);
         commandHandler.onLoad();
@@ -146,7 +147,7 @@ public final class SPPlugin extends JavaPlugin {
     }
 
     private void printStartupBanner() {
-        String version = getDescription() != null ? getDescription().getVersion() : "1.7.0";
+        String version = getDescription() != null ? getDescription().getVersion() : "1.7.1";
         String gateway = String.valueOf(PaymentService.getBankAPI());
         org.simpmc.simppay.config.types.MainConfig mainCfg = ConfigManager.getInstance().getConfig(org.simpmc.simppay.config.types.MainConfig.class);
         DatabaseConfig dbCfg = ConfigManager.getInstance().getConfig(DatabaseConfig.class);

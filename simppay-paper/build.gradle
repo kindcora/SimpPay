@@ -31,11 +31,11 @@ dependencies {
         transitive = false
     }
     implementation("com.github.retrooper:packetevents-spigot:2.15.1") {
-        // Paper 1.21.x (Adventure 4.x) and Paper 26.4+ (Adventure 5.x) already provide these natively
+        // Paper 1.21.x (Adventure 4.x) and Paper 26.4+ (Adventure 5.x) already provide adventure-api and adventure-key natively.
+        // Do NOT exclude examination-api/examination-string: Paper 26.4+ (Adventure 5) removed them, while PacketEvents'
+        // shaded adventure-nbt & serializers still implement Examinable; we relocate net.kyori.examination cleanly below.
         exclude group: 'net.kyori', module: 'adventure-api'
         exclude group: 'net.kyori', module: 'adventure-key'
-        exclude group: 'net.kyori', module: 'examination-api'
-        exclude group: 'net.kyori', module: 'examination-string'
     }
     implementation('net.wesjd:anvilgui:1.10.13-SNAPSHOT')
 
@@ -75,7 +75,11 @@ shadowJar {
     relocate("org.json.json", "me.typical.lib.json")
     relocate("io.github.retrooper.packetevents", "me.typical.lib.io.packetevents")
     relocate("com.github.retrooper.packetevents", "me.typical.lib.com.packetevents")
-    relocate("net.kyori.adventure.nbt", "me.typical.lib.kyori.nbt")
+    relocate("net.kyori.adventure.nbt", "me.typical.lib.kyori.nbt") {
+        // BinaryTagHolder lives in Paper's adventure-api, NOT in shaded adventure-nbt
+        exclude("net.kyori.adventure.nbt.api.*")
+    }
+    relocate("net.kyori.examination", "me.typical.lib.kyori.examination")
     relocate("net.wesjd.anvilgui", "me.typical.lib.anvilgui")
     relocate("kotlin", "me.typical.lib.kotlin")
     exclude("META-INF/INDEX.LIST", "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "module-info.class")
@@ -110,7 +114,8 @@ tasks.register('verifyUniversalJar') {
                     'me/typical/lib/anvilgui/version/Wrapper1_21_R7.class',
                     'me/typical/lib/anvilgui/version/Wrapper26_R1.class',
                     'me/typical/lib/inventoryframework/internal/PaperInventoryFactory.class',
-                    'me/typical/lib/com/packetevents/PacketEvents.class'
+                    'me/typical/lib/com/packetevents/PacketEvents.class',
+                    'me/typical/lib/kyori/examination/Examinable.class'
             ]
             def allNames = [] as Set
             zf.entries().each { entry ->
@@ -146,6 +151,14 @@ tasks.register('verifyUniversalJar') {
                 if (!allNames.contains(req)) {
                     throw new GradleException("ShadowJar missing required entry: ${req}")
                 }
+            }
+            def advSerEntry = zf.getEntry('me/typical/lib/com/packetevents/util/adventure/AdventureSerializer.class')
+            if (advSerEntry == null) {
+                throw new GradleException("ShadowJar missing PacketEvents AdventureSerializer")
+            }
+            def advSerBytes = new String(zf.getInputStream(advSerEntry).readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1)
+            if (advSerBytes.contains('me/typical/lib/kyori/nbt/api/BinaryTagHolder')) {
+                throw new GradleException("ShadowJar erroneously relocated adventure-api's BinaryTagHolder into me/typical/lib/kyori/nbt/api/!")
             }
             def pluginYml = zf.getInputStream(zf.getEntry('plugin.yml')).getText('UTF-8')
             if (!pluginYml.contains("api-version: '1.21'") || !pluginYml.contains("version: '${project.version}'")) {

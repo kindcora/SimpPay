@@ -174,7 +174,7 @@ public final class HelpFormatter {
 
     public static void sendAdminHelp(CommandSender sender, String label) {
         SPPlugin plugin = SPPlugin.getInstance();
-        String version = (plugin != null && plugin.getDescription() != null) ? plugin.getDescription().getVersion() : "1.7.0";
+        String version = (plugin != null && plugin.getDescription() != null) ? plugin.getDescription().getVersion() : "1.7.1";
         String provider = String.valueOf(PaymentService.getBankAPI());
         String auth = String.valueOf(AuthGuardHook.getDetectedProvider());
         for (String line : buildAdminHelpLines(label, version, provider, auth)) {

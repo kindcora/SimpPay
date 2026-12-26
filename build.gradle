@@ -20,7 +20,7 @@ jar {
     enabled = false
 }
 group = 'org.simpmc'
-version = '1.7.0'
+version = '1.7.1'
 
 subprojects {
     apply plugin: 'java-library'
