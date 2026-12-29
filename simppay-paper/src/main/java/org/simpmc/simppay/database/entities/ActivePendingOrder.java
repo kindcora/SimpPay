@@ -59,6 +59,9 @@ public class ActivePendingOrder {
     @DatabaseField(columnName = "bundle_id", width = 64)
     private String bundleId;
 
+    @DatabaseField(columnName = "pass_id", width = 64)
+    private String passId;
+
     @DatabaseField(columnName = "created_at", canBeNull = false)
     private long createdAt;
 
@@ -67,4 +70,24 @@ public class ActivePendingOrder {
 
     @DatabaseField(columnName = "status", canBeNull = false, width = 16)
     private String status;
+
+    public ActivePendingOrder(
+            UUID paymentId,
+            UUID playerUUID,
+            UUID buyerUUID,
+            String buyerName,
+            String serverId,
+            String provider,
+            String refId,
+            String description,
+            double amountVnd,
+            String couponCode,
+            String bundleId,
+            long createdAt,
+            long expiresAt,
+            String status
+    ) {
+        this(paymentId, playerUUID, buyerUUID, buyerName, serverId, provider, refId, description,
+                amountVnd, couponCode, bundleId, null, createdAt, expiresAt, status);
+    }
 }

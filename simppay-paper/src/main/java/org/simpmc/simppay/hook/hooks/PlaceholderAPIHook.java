@@ -99,8 +99,45 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
                 double promo = cc != null ? cc.getEffectivePromoRate() : 0.0;
                 return java.math.BigDecimal.valueOf(promo * 100.0).stripTrailingZeros().toPlainString();
             }
+            case "goal_current":
+                return plugin.getCelebrationService() != null
+                        ? String.valueOf(plugin.getCelebrationService().getCachedGoalProgress().currentVnd())
+                        : "0";
+            case "goal_current_formatted":
+                return plugin.getCelebrationService() != null
+                        ? formatAmount(plugin.getCelebrationService().getCachedGoalProgress().currentVnd())
+                        : "0";
+            case "goal_target":
+                return plugin.getCelebrationService() != null
+                        ? String.valueOf(plugin.getCelebrationService().getCachedGoalProgress().targetVnd())
+                        : "0";
+            case "goal_target_formatted":
+                return plugin.getCelebrationService() != null
+                        ? formatAmount(plugin.getCelebrationService().getCachedGoalProgress().targetVnd())
+                        : "0";
+            case "goal_remaining":
+                return plugin.getCelebrationService() != null
+                        ? String.valueOf(plugin.getCelebrationService().getCachedGoalProgress().remainingVnd())
+                        : "0";
+            case "goal_remaining_formatted":
+                return plugin.getCelebrationService() != null
+                        ? formatAmount(plugin.getCelebrationService().getCachedGoalProgress().remainingVnd())
+                        : "0";
+            case "goal_percent":
+                return plugin.getCelebrationService() != null
+                        ? String.format(java.util.Locale.ROOT, "%.0f", plugin.getCelebrationService().getCachedGoalProgress().percent())
+                        : "0";
             default:
                 break;
+        }
+
+        // Dynamic Leaderboard placeholders (global, zero main-thread DB):
+        // %simppay_top_name_<period>_<rank>%, %simppay_top_amount_<period>_<rank>%, %simppay_top_amount_formatted_<period>_<rank>%
+        if (lower.startsWith("top_") && plugin.getLeaderboardService() != null) {
+            String topVal = resolveTopPlaceholder(lower);
+            if (topVal != null) {
+                return topVal;
+            }
         }
 
         if (player == null) {
@@ -113,10 +150,49 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
             return code != null ? code : "";
         }
 
+        // Monthly Pass placeholders (non-blocking cached lookup)
+        if (lower.startsWith("pass_") && plugin.getMonthlyPassService() != null) {
+            var passStatus = plugin.getMonthlyPassService().getCachedStatus(uuid, System.currentTimeMillis());
+            return switch (lower) {
+                case "pass_active" -> passStatus.active() ? "true" : "false";
+                case "pass_days_left" -> String.valueOf(passStatus.daysRemaining());
+                case "pass_can_claim" -> passStatus.canClaimToday() ? "true" : "false";
+                case "pass_total_claimed" -> String.valueOf(passStatus.totalDaysClaimed());
+                default -> null;
+            };
+        }
+
+        // Player Leaderboard rank placeholders: %simppay_rank_<period>%
+        if (lower.startsWith("rank_") && plugin.getLeaderboardService() != null) {
+            String periodStr = lower.substring("rank_".length());
+            var period = org.simpmc.simppay.service.LeaderboardService.Period.parse(periodStr);
+            var snap = plugin.getLeaderboardService().getCachedSnapshot(period);
+            var info = snap.findPlayerRank(uuid, getOrZero(cacheDataService.getPlayerTotalValue().get(uuid)));
+            return info.isRanked() ? String.valueOf(info.rank()) : "-";
+        }
+
         AtomicLong totalValue = cacheDataService.getPlayerTotalValue().get(uuid);
         if (totalValue == null) {
             cacheDataService.addPlayerToQueue(uuid);
             return "Đang load...";
+        }
+
+        // VIP Tier placeholders (pure O(N) computation from cached totalValue)
+        if (lower.startsWith("vip_") && plugin.getVipTierService() != null) {
+            var vip = plugin.getVipTierService().resolveStatus(totalValue.get());
+            return switch (lower) {
+                case "vip_tier" -> vip.currentTierId();
+                case "vip_name" -> net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().stripTags(vip.currentTierDisplayName());
+                case "vip_bonus" -> vip.formattedBonusPercent();
+                case "vip_next_name" -> vip.nextTier() != null
+                        ? net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().stripTags(vip.nextTier().getDisplayName())
+                        : "MAX";
+                case "vip_next_remaining" -> String.valueOf(vip.remainingToNextVnd());
+                case "vip_next_remaining_formatted" -> formatAmount(vip.remainingToNextVnd());
+                case "vip_progress_percent" -> String.format(java.util.Locale.ROOT, "%.0f", vip.progressPercent());
+                case "vip_progress_bar" -> org.simpmc.simppay.service.VipTierService.buildProgressBar(vip.progressPercent(), 10);
+                default -> null;
+            };
         }
 
         int currentStreak = (int) getOrZero(cacheDataService.getPlayerStreakValue().get(uuid));
@@ -146,6 +222,46 @@ public class PlaceholderAPIHook extends PlaceholderExpansion {
                 yield String.valueOf(next > currentStreak ? (next - currentStreak) : 0);
             }
             case "pending_rewards" -> String.valueOf(getOrZero(cacheDataService.getPlayerPendingRewards().get(uuid)));
+            default -> null;
+        };
+    }
+
+    private String resolveTopPlaceholder(String lower) {
+        // Formats: top_name_<period>_<rank>, top_amount_<period>_<rank>, top_amount_formatted_<period>_<rank>
+        String kind;
+        String rest;
+        if (lower.startsWith("top_amount_formatted_")) {
+            kind = "amount_formatted";
+            rest = lower.substring("top_amount_formatted_".length());
+        } else if (lower.startsWith("top_amount_")) {
+            kind = "amount";
+            rest = lower.substring("top_amount_".length());
+        } else if (lower.startsWith("top_name_")) {
+            kind = "name";
+            rest = lower.substring("top_name_".length());
+        } else {
+            return null;
+        }
+        int sep = rest.lastIndexOf('_');
+        if (sep <= 0 || sep >= rest.length() - 1) {
+            return null;
+        }
+        String periodRaw = rest.substring(0, sep);
+        int rank;
+        try {
+            rank = Integer.parseInt(rest.substring(sep + 1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (rank < 1 || rank > 100) {
+            return null;
+        }
+        var period = org.simpmc.simppay.service.LeaderboardService.Period.parse(periodRaw);
+        var entry = plugin.getLeaderboardService().getCachedSnapshot(period).getAtRank(rank);
+        return switch (kind) {
+            case "name" -> entry != null ? entry.playerName() : "---";
+            case "amount" -> entry != null ? String.valueOf(entry.totalVnd()) : "0";
+            case "amount_formatted" -> entry != null ? formatAmount(entry.totalVnd()) : "0";
             default -> null;
         };
     }

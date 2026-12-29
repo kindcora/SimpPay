@@ -213,16 +213,51 @@ public class SuccessHandlingListener implements Listener {
             } else if (event.getPaymentType() == PaymentType.BANKING && event.getPaymentDetail() instanceof BankingDetail bankDetail) {
                 double paidAmount = bankDetail.getAmount();
                 String requestedBundleId = bankDetail.getBundleId();
-                boolean fulfilledBundle = false;
+                boolean fulfilledSpecial = false;
 
-                if (requestedBundleId != null && !requestedBundleId.isBlank() && plugin.getBundleService() != null) {
+                if (bankDetail.isMonthlyPass() && plugin.getMonthlyPassService() != null) {
+                    org.simpmc.simppay.service.MonthlyPassService passService = plugin.getMonthlyPassService();
+                    org.simpmc.simppay.config.types.MonthlyPassConfig passCfg = passService.getConfig();
+                    long paidLong = Math.round(paidAmount);
+                    org.simpmc.simppay.service.MonthlyPassService.ActivationResult act = passService.activateOrExtendPass(
+                            paymentID, playerUUID, playerName, paidAmount, playerIpHash, System.currentTimeMillis());
+                    if (act.activated()) {
+                        fulfilledSpecial = true;
+                        baseCoins += act.instantCoins();
+                        commandsToRun.addAll(act.instantCommands());
+
+                        long passPrice = passCfg != null ? passCfg.priceVnd : paidLong;
+                        long excessVnd = paidLong - passPrice;
+                        if (excessVnd > 0L) {
+                            long excessCoins = coinsConfig.calculateBankCoins(excessVnd);
+                            baseCoins += excessCoins;
+                            MessageUtil.sendMessage(playerUUID, "<yellow>Bạn đã chuyển dư <white>" + String.format("%,dđ", excessVnd)
+                                    + " <yellow>khi mua Thẻ Tháng — hệ thống tự quy đổi thêm <green><bold>+"
+                                    + String.format("%,d xu</bold><yellow>!", excessCoins));
+                        }
+                        MessageUtil.sendMessage(playerUUID,
+                                "<#FBBF24><bold>✦ Kích hoạt Thẻ Tháng VIP thành công!</bold> <gray>(+#34D399"
+                                        .replace("+#34D399", "<#34D399>+") + act.daysAdded() + " ngày<gray>, tổng còn <#38BDF8>"
+                                        + act.totalDaysRemaining() + " ngày<gray>)! "
+                                        + "<click:run_command:'/bank pass claim'><#34D399><bold>[🎁 Nhận Quà Hôm Nay]</bold></click>");
+                    } else if (!act.duplicateSkipped()) {
+                        String auditMsg = "Monthly Pass fallback for payment=" + paymentID + ", player=" + playerName
+                                + " (" + playerUUID + "): " + act.errorMessage() + ". Falling back to standard coin conversion so no money is lost.";
+                        plugin.getLogger().warning("[SimpPay-Audit] " + auditMsg);
+                        if (plugin.getDiscordWebhookService() != null) {
+                            plugin.getDiscordWebhookService().sendAuditWarning("Chuyển đổi dự phòng Thẻ Tháng sang xu thường", auditMsg);
+                        }
+                    } else {
+                        fulfilledSpecial = true;
+                    }
+                } else if (requestedBundleId != null && !requestedBundleId.isBlank() && plugin.getBundleService() != null) {
                     BundleService bundleService = plugin.getBundleService();
                     long paidLong = Math.round(paidAmount);
                     BundleService.BundleCheckResult claim = bundleService.tryClaimPurchase(
                             paymentID, playerUUID, playerName, requestedBundleId, paidAmount, playerIpHash, System.currentTimeMillis());
                     BundlesConfig.BundleEntry bundle = claim.allowed() ? claim.bundle() : null;
                     if (bundle != null && paidLong >= bundle.getPriceVnd()) {
-                        fulfilledBundle = true;
+                        fulfilledSpecial = true;
                         appliedBundleId = claim.bundleId();
                         appliedBundleName = bundle.getDisplayName() != null ? bundle.getDisplayName() : appliedBundleId;
 
@@ -268,7 +303,7 @@ public class SuccessHandlingListener implements Listener {
                     }
                 }
 
-                if (!fulfilledBundle) {
+                if (!fulfilledSpecial) {
                     baseCoins = coinsConfig.calculateBankCoins(paidAmount);
                     commandsToRun.addAll(coinsConfig.resolveBankCommands(paidAmount));
                 }
@@ -304,7 +339,39 @@ public class SuccessHandlingListener implements Listener {
                 }
             }
 
-            long totalCoins = Math.max(0L, baseCoins) + Math.max(0L, couponBonusCoins);
+            // Compute permanent VIP Tier bonus coins (based on player's cumulative spend BEFORE/WITH this deposit)
+            long vipBonusCoins = 0L;
+            long cumulativeSpentAfter = Math.round(event.getAmount());
+            if (plugin.getVipTierService() != null && plugin.getVipTierService().isEnabled()) {
+                long dbTotal = 0L;
+                if (plugin.getDatabaseService() != null && plugin.getDatabaseService().getPlayerService() != null
+                        && plugin.getDatabaseService().getPaymentLogService() != null) {
+                    org.simpmc.simppay.database.entities.SPPlayer spRec =
+                            plugin.getDatabaseService().getPlayerService().findByUuid(playerUUID);
+                    if (spRec != null) {
+                        Double rawTot = plugin.getDatabaseService().getPaymentLogService().getPlayerTotalAmount(spRec);
+                        dbTotal = rawTot != null ? Math.round(rawTot) : 0L;
+                    }
+                }
+                boolean alreadyLogged = plugin.getDatabaseService() != null
+                        && plugin.getDatabaseService().getPaymentLogService() != null
+                        && plugin.getDatabaseService().getPaymentLogService().paymentExists(paymentID);
+                long priorSpent = alreadyLogged ? Math.max(0L, dbTotal - Math.round(event.getAmount())) : dbTotal;
+                cumulativeSpentAfter = alreadyLogged ? dbTotal : (dbTotal + Math.round(event.getAmount()));
+
+                org.simpmc.simppay.service.VipTierService.VipStatus currentVip =
+                        plugin.getVipTierService().resolveStatus(priorSpent);
+                if (currentVip.bonusPercent() > 0.0 && baseCoins > 0L) {
+                    vipBonusCoins = org.simpmc.simppay.service.VipTierService.computeVipBonusCoins(baseCoins, currentVip.bonusPercent());
+                    if (vipBonusCoins > 0L) {
+                        MessageUtil.sendMessage(playerUUID, "<#FBBF24>✦ Đặc quyền " + currentVip.currentTierDisplayName()
+                                + " <gray>(<#34D399>+" + currentVip.formattedBonusPercent()
+                                + "%<gray>): thưởng thêm <#FBBF24><bold>+" + String.format("%,d xu</bold><gray>!", vipBonusCoins));
+                    }
+                }
+            }
+
+            long totalCoins = Math.max(0L, baseCoins) + Math.max(0L, couponBonusCoins) + Math.max(0L, vipBonusCoins);
             if (totalCoins > Integer.MAX_VALUE) {
                 plugin.getLogger().warning("[SimpPay-Audit] Computed coins (" + totalCoins + ") exceeds Integer.MAX_VALUE for payment="
                         + paymentID + ", player=" + playerUUID + "; clamping to " + Integer.MAX_VALUE);
@@ -317,6 +384,7 @@ public class SuccessHandlingListener implements Listener {
                     + ", amount=" + event.getAmount()
                     + ", baseCoins=" + baseCoins
                     + ", couponBonus=" + couponBonusCoins
+                    + ", vipBonus=" + vipBonusCoins
                     + ", totalCoins=" + coinsToGive
                     + (appliedBundleId != null ? ", bundle=" + appliedBundleId : "")
                     + (appliedCouponCode != null ? ", code=" + appliedCouponCode : "")
@@ -385,6 +453,19 @@ public class SuccessHandlingListener implements Listener {
                         }
                     }, 1L);
                 }
+            }
+
+            // 2b. Evaluate & grant any newly unlocked permanent VIP Tiers + refresh Leaderboard + Celebration & Community Goal
+            if (plugin.getVipTierService() != null && plugin.getVipTierService().isEnabled()) {
+                plugin.getVipTierService().evaluateAndGrantNewTiers(paymentID, playerUUID, playerName, cumulativeSpentAfter);
+            }
+            if (plugin.getLeaderboardService() != null) {
+                plugin.getLeaderboardService().invalidateAll();
+            }
+            if (plugin.getCelebrationService() != null) {
+                long paidLong = Math.round(event.getAmount());
+                plugin.getCelebrationService().recordDepositForCommunityGoal(paymentID, paidLong);
+                plugin.getCelebrationService().triggerBigDepositCelebration(playerUUID, playerName, paidLong, System.currentTimeMillis());
             }
 
             // 3. Send Discord receipt

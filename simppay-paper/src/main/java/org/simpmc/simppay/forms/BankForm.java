@@ -85,6 +85,24 @@ public final class BankForm {
         if (streak > 0) {
             content.append("§6▸ Chuỗi nạp: §e§l").append(streak).append(" ngày\n");
         }
+        if (plugin != null && plugin.getVipTierService() != null && plugin.getVipTierService().isEnabled()) {
+            long totalSpent = 0L;
+            if (plugin.getCacheDataService() != null) {
+                AtomicLong cachedTot = plugin.getCacheDataService().getPlayerTotalValue().get(player.getUniqueId());
+                if (cachedTot != null) {
+                    totalSpent = cachedTot.get();
+                }
+            }
+            var vip = plugin.getVipTierService().resolveStatus(totalSpent);
+            String tierPlain = net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().stripTags(vip.currentTierDisplayName());
+            if (vip.isMaxTier()) {
+                content.append("§6▸ Hạng VIP: §e§l").append(tierPlain).append(" §a(+").append(vip.formattedBonusPercent()).append("% xu)\n");
+            } else if (vip.nextTier() != null) {
+                String nextPlain = net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().stripTags(vip.nextTier().getDisplayName());
+                content.append("§6▸ Hạng VIP: §e§l").append(tierPlain).append(" §7(thiếu §e")
+                        .append(String.format("%,dđ", vip.remainingToNextVnd())).append(" §7→ ").append(nextPlain).append(")\n");
+            }
+        }
         if (activeCode != null && !activeCode.isBlank()) {
             content.append("§d▸ Mã đang dùng: §e§l").append(activeCode).append("\n");
         }
@@ -118,6 +136,20 @@ public final class BankForm {
             actions.add(() -> FloodgateUtil.sendForm(player.getUniqueId(), getBundlesForm(player)));
         }
 
+        if (plugin != null && plugin.getMonthlyPassService() != null && plugin.getMonthlyPassService().isEnabled()) {
+            var passSt = plugin.getMonthlyPassService().getCachedStatus(player.getUniqueId(), System.currentTimeMillis());
+            String pLabel = passSt.active()
+                    ? (passSt.canClaimToday() ? "§a§l🌟 Thẻ Tháng [Nhận Quà!]\n§7Chạm để nhận quà hôm nay" : "§d§l🌟 Thẻ Tháng (" + passSt.daysRemaining() + " ngày)\n§7Xem chi tiết & gia hạn")
+                    : "§d§l🌟 Thẻ Tháng 30 Ngày\n§7Mua 1 lần nhận quà mỗi ngày";
+            builder.button(pLabel);
+            actions.add(() -> BankingCommand.openMonthlyPassGui(player, null));
+        }
+
+        if (plugin != null && plugin.getLeaderboardService() != null) {
+            builder.button("§6§l🏆 Bảng Xếp Hạng Top\n§7Xem Top nạp Tháng/Tuần/Ngày/Tổng");
+            actions.add(() -> BankingCommand.openLeaderboardGui(player, org.simpmc.simppay.service.LeaderboardService.Period.MONTHLY, null));
+        }
+
         builder.button("§d§l🏷 Mã Khuyến Mãi / Creator\n§7" + (activeCode != null ? "Đang dùng: " + activeCode : "Nhập mã để nhận thêm xu bonus"));
         actions.add(() -> FloodgateUtil.sendForm(player.getUniqueId(), getCouponForm(player, activeCode)));
 
@@ -149,6 +181,92 @@ public final class BankForm {
             }
         });
 
+        return builder.build();
+    }
+
+    public static SimpleForm getTopForm(Player player, org.simpmc.simppay.service.LeaderboardService.LeaderboardSnapshot snap) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("§8━━━━━━━━ §6§l🏆 TOP ").append(snap.period().getDisplayName().toUpperCase()).append(" §8━━━━━━━━\n");
+        var entries = snap.entries();
+        if (entries.isEmpty()) {
+            sb.append("§7Chưa có giao dịch nạp nào trong chu kỳ này!\n");
+        } else {
+            int limit = Math.min(10, entries.size());
+            for (int i = 0; i < limit; i++) {
+                var e = entries.get(i);
+                String prefix = switch (e.rank()) {
+                    case 1 -> "§6§l👑 #1";
+                    case 2 -> "§b§l🥈 #2";
+                    case 3 -> "§a§l🥉 #3";
+                    default -> "§7#" + e.rank();
+                };
+                sb.append(prefix).append(" §f").append(e.playerName()).append(" §8— §a§l")
+                        .append(String.format("%,dđ", e.totalVnd())).append("\n");
+            }
+        }
+        var myRank = snap.findPlayerRank(player.getUniqueId(), 0L);
+        sb.append("§8━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
+        if (myRank.rank() == 1) {
+            sb.append("§6§l👑 Bạn đang giữ TOP #1!");
+        } else if (myRank.targetAbove() != null) {
+            sb.append("§e⚡ Cần nạp thêm §6§l").append(String.format("%,dđ", myRank.gapToAboveVnd()))
+                    .append(" §eđể vượt §f").append(myRank.targetAbove().playerName())
+                    .append(" §7(#").append(myRank.targetAbove().rank()).append(")");
+        }
+
+        SimpleForm.Builder builder = SimpleForm.builder()
+                .title("§6§l🏆 Top Nạp §8┃ §f" + snap.period().getDisplayName())
+                .content(sb.toString());
+        List<Runnable> actions = new ArrayList<>();
+        for (var p : org.simpmc.simppay.service.LeaderboardService.Period.values()) {
+            builder.button((p == snap.period() ? "§a§l✔ " : "§7") + "Top " + p.getDisplayName());
+            actions.add(() -> BankingCommand.openLeaderboardGui(player, p, null));
+        }
+        builder.button("§6§l⚡ Nạp Ngay Để Leo Top");
+        actions.add(() -> FloodgateUtil.sendForm(player.getUniqueId(), getBankForm(player)));
+        builder.validResultHandler((f, r) -> {
+            int idx = r.clickedButtonId();
+            if (idx >= 0 && idx < actions.size()) {
+                actions.get(idx).run();
+            }
+        });
+        return builder.build();
+    }
+
+    public static SimpleForm getMonthlyPassForm(Player player, org.simpmc.simppay.service.MonthlyPassService.PassStatus status) {
+        SPPlugin plugin = SPPlugin.getInstance();
+        var svc = plugin != null ? plugin.getMonthlyPassService() : null;
+        var cfg = svc != null && svc.getConfig() != null ? svc.getConfig() : new org.simpmc.simppay.config.types.MonthlyPassConfig();
+        var s = status != null ? status : org.simpmc.simppay.service.MonthlyPassService.PassStatus.INACTIVE;
+        long totalValue = Math.max(0L, cfg.instantCoins) + (Math.max(0L, cfg.dailyCoins) * Math.max(1L, cfg.durationDays));
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("§6§l✦ THẺ THÁNG VIP ").append(cfg.durationDays).append(" NGÀY\n");
+        sb.append("§7▸ Trạng thái: ").append(s.active() ? ("§a§lĐANG BẬT §7(còn §b" + s.daysRemaining() + " ngày§7)") : "§cChưa kích hoạt").append("\n");
+        sb.append("§7▸ Giá: §a§l").append(String.format("%,dđ", cfg.priceVnd)).append("\n");
+        sb.append("§7▸ Nhận ngay: §e+").append(String.format("%,d xu", cfg.instantCoins)).append("\n");
+        sb.append("§7▸ Mỗi ngày: §e+").append(String.format("%,d xu", cfg.dailyCoins)).append("\n");
+        sb.append("§d§l✦ Tổng giá trị: ").append(String.format("%,d xu", totalValue));
+
+        SimpleForm.Builder builder = SimpleForm.builder()
+                .title("§6§l🌟 Thẻ Tháng VIP")
+                .content(sb.toString());
+        List<Runnable> actions = new ArrayList<>();
+        if (s.active() && s.canClaimToday() && svc != null) {
+            builder.button("§a§l🎁 Nhận Quà Hôm Nay\n§e+" + String.format("%,d xu", cfg.dailyCoins));
+            actions.add(() -> svc.handlePlayerClaimCommand(player));
+        }
+        builder.button((s.active() ? "§e§l✦ Gia Hạn Thêm " + cfg.durationDays + " Ngày" : "§a§l✦ Mua Thẻ Tháng")
+                + "\n§7Thanh toán " + String.format("%,dđ", cfg.priceVnd) + " qua VietQR");
+        actions.add(() -> BankingCommand.initiateMonthlyPassPurchase(player));
+        builder.button("§7← Quay Lại Nạp VietQR");
+        actions.add(() -> FloodgateUtil.sendForm(player.getUniqueId(), getBankForm(player)));
+        builder.validResultHandler((f, r) -> {
+            int idx = r.clickedButtonId();
+            if (idx >= 0 && idx < actions.size()) {
+                actions.get(idx).run();
+            }
+        });
         return builder.build();
     }
 

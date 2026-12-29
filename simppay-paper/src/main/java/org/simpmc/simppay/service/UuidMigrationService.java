@@ -133,6 +133,11 @@ public class UuidMigrationService {
                 activeBuyerUb.update();
             }
 
+            // 8c. Migrate monthly_passes (preserve longest expiry & total claims)
+            if (database.getMonthlyPassDao() != null) {
+                new MonthlyPassService(database.getMonthlyPassDao()).migrateUuid(oldUuid, newUuid, resolvedName);
+            }
+
             // 9. Clean up any stale distributed session lock for old UUID
             try {
                 database.getSessionLockDao().deleteById(oldUuid);

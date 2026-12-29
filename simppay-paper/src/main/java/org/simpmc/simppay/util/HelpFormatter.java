@@ -72,6 +72,8 @@ public final class HelpFormatter {
         lines.add(playerCmdLine("/" + cmd, "run_command", "/" + cmd, "Mở giao diện nạp VietQR đẹp nhất (tự nhận diện client)"));
         lines.add(playerCmdLine("/" + cmd + " <số tiền>", "suggest_command", "/" + cmd + " 50000", "Tạo nhanh mã VietQR nạp xu"));
         lines.add(playerCmdLine("/" + cmd + " goi [id]", "run_command", "/" + cmd + " goi", "Mở Cửa hàng Gói Nạp Đặc Biệt (Tân Thủ, VIP...)"));
+        lines.add(playerCmdLine("/" + cmd + " pass [claim|buy]", "run_command", "/" + cmd + " pass", "Thẻ Tháng 30 Ngày — mua 1 lần nhận quà mỗi ngày"));
+        lines.add(playerCmdLine("/" + cmd + " top [month|week|day|all]", "run_command", "/" + cmd + " top", "Bảng Xếp Hạng Top Nạp & khoảng cách leo hạng"));
         lines.add(playerCmdLine("/" + cmd + " code <mã|clear>", "suggest_command", "/" + cmd + " code ", "Nhập mã khuyến mãi hoặc mã ủng hộ Creator"));
         lines.add(playerCmdLine("/" + cmd + " gift <tên> <tiền|gói>", "suggest_command", "/" + cmd + " gift ", "Tặng xu hoặc tặng Gói Nạp cho bạn bè"));
         lines.add(playerCmdLine("/" + cmd + " claim", "run_command", "/" + cmd + " claim", "Nhận vật phẩm nạp tiền đang chờ (offline/đầy túi)"));
@@ -86,8 +88,9 @@ public final class HelpFormatter {
         lines.add(" <#64748B>Thao tác nhanh: "
                 + quickPill("<#34D399>", "✦ Mở GUI", "/" + cmd, "Mở giao diện nạp VietQR")
                 + " " + quickPill("<#FBBF24>", "🎁 Gói Nạp", "/" + cmd + " goi", "Mở Cửa hàng Gói Nạp")
-                + " " + quickPill("<#C084FC>", "🏷 Nhập Mã", "/" + cmd + " code ", true, "Nhập mã khuyến mãi / Creator")
-                + " " + quickPill("<#38BDF8>", "📜 Lịch Sử", "/lichsunapthe", "Xem lịch sử nạp tiền"));
+                + " " + quickPill("<#F472B6>", "🌟 Thẻ Tháng", "/" + cmd + " pass", "Mở Thẻ Tháng 30 Ngày")
+                + " " + quickPill("<#F59E0B>", "🏆 Top Nạp", "/" + cmd + " top", "Xem Bảng Xếp Hạng Top Nạp")
+                + " " + quickPill("<#C084FC>", "🏷 Nhập Mã", "/" + cmd + " code ", true, "Nhập mã khuyến mãi / Creator"));
         lines.add(FOOTER_BAR);
         return lines;
     }
@@ -174,7 +177,7 @@ public final class HelpFormatter {
 
     public static void sendAdminHelp(CommandSender sender, String label) {
         SPPlugin plugin = SPPlugin.getInstance();
-        String version = (plugin != null && plugin.getDescription() != null) ? plugin.getDescription().getVersion() : "1.7.1";
+        String version = (plugin != null && plugin.getDescription() != null) ? plugin.getDescription().getVersion() : "1.8.0";
         String provider = String.valueOf(PaymentService.getBankAPI());
         String auth = String.valueOf(AuthGuardHook.getDetectedProvider());
         for (String line : buildAdminHelpLines(label, version, provider, auth)) {

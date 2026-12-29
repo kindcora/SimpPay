@@ -45,6 +45,8 @@ public class Database {
     private final Dao<PendingReward, UUID> pendingRewardDao;
     @Getter
     private final Dao<ActivePendingOrder, UUID> activePendingOrderDao;
+    @Getter
+    private final Dao<MonthlyPass, UUID> monthlyPassDao;
 
     public Database(DatabaseSettings db) throws SQLException {
         this(db, SPPlugin.getInstance() != null ? SPPlugin.getInstance().getDataFolder() : new File("."));
@@ -129,11 +131,13 @@ public class Database {
             TableUtils.createTableIfNotExists(connectionSource, NetworkCounter.class);
             TableUtils.createTableIfNotExists(connectionSource, PendingReward.class);
             TableUtils.createTableIfNotExists(connectionSource, ActivePendingOrder.class);
+            TableUtils.createTableIfNotExists(connectionSource, MonthlyPass.class);
 
-            // Idempotent schema upgrades for existing v1.0-v1.5 databases (H2 and MySQL 8+)
+            // Idempotent schema upgrades for existing v1.0-v1.7 databases (H2 and MySQL 8+)
             ensureColumn("players", "last_ip_hash", "VARCHAR(64)");
             ensureColumn("bundle_purchases", "ip_hash", "VARCHAR(64)");
             ensureColumn("coupon_usages", "ip_hash", "VARCHAR(64)");
+            ensureColumn("active_pending_orders", "pass_id", "VARCHAR(64)");
 
             // Idempotently create performance & composite indexes (safe across H2 and MySQL restarts)
             ensureIndex("banking_payments", "idx_banking_payments_player_uuid", "player_uuid");
@@ -156,6 +160,8 @@ public class Database {
             ensureIndex("active_pending_orders", "idx_active_pending_orders_status", "status");
             ensureIndex("active_pending_orders", "idx_active_pending_orders_server", "server_id");
             ensureIndex("active_pending_orders", "idx_active_pending_orders_srv_st", "server_id, status");
+            ensureIndex("monthly_passes", "idx_monthly_passes_expires_at", "expires_at");
+            ensureIndex("monthly_passes", "idx_monthly_passes_ip_hash", "ip_hash");
 
             // Create the DAOs
             playerDao = DaoManager.createDao(connectionSource, SPPlayer.class);
@@ -169,6 +175,7 @@ public class Database {
             networkCounterDao = DaoManager.createDao(connectionSource, NetworkCounter.class);
             pendingRewardDao = DaoManager.createDao(connectionSource, PendingReward.class);
             activePendingOrderDao = DaoManager.createDao(connectionSource, ActivePendingOrder.class);
+            monthlyPassDao = DaoManager.createDao(connectionSource, MonthlyPass.class);
         } catch (SQLException | RuntimeException e) {
             dataSource.close();
             throw e;

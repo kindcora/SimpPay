@@ -143,14 +143,17 @@ public class PendingRewardService {
             return;
         }
 
-        SPPlugin plugin = SPPlugin.getInstance();
-        if (plugin == null) {
-            return;
-        }
-
         SecurityConfig cfg = configSupplier != null ? configSupplier.get() : null;
         boolean queueEnabled = cfg == null || cfg.queueCommandsWhenOfflineOrUnauthenticated;
         int minFreeSlots = cfg != null ? Math.max(0, cfg.pendingRewardMinFreeInventorySlots) : 0;
+
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (plugin == null) {
+            if (queueEnabled) {
+                enqueueCommands(paymentId, playerUUID, playerName, sourceType, cleanCmds);
+            }
+            return;
+        }
 
         if (!queueEnabled) {
             dispatchLegacyImmediate(plugin, paymentId, playerUUID, playerName, sourceType, cleanCmds);

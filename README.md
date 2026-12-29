@@ -94,6 +94,9 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
 | `/bank <amount>` | Directly create a VietQR deposit session (PayOS / SePay) | `simppay.banking` | `true` |
 | `/bank menu` \| `/bank dialog` | Explicitly open Chest Menu GUI or Native Dialog GUI | `simppay.banking` | `true` |
 | `/bank goi [id]` (`/bank bundle`) | Browse or buy direct VietQR Bundles | `simppay.banking` | `true` |
+| `/bank pass [buy\|claim]` (`/bank thethang`) | Open 30-day Monthly Pass UI, buy/extend via VietQR, or claim daily reward | `simppay.banking` | `true` |
+| `/bank top [month\|week\|day\|all]` (`/bank bxh`) | Open Live Recharge Leaderboard with gap-to-overtake rank display | `simppay.banking` | `true` |
+| `/bank thank <token>` (`/bank camon`) | Clickable thank-you button after Big Donor deposits | `simppay.banking` | `true` |
 | `/bank code <code\|clear>` | Apply or clear a promo coupon or Creator referral code | `simppay.banking` | `true` |
 | `/bank gift <player> <amount\|bundleId>` | Gift a VietQR deposit or Bundle to another player (with anti-typo confirmation) | `simppay.banking` | `true` |
 | `/bank claim` (`/bank nhanqua`) | Claim queued offline / pre-login / full-inventory payment rewards | `simppay.banking` | `true` |
@@ -113,9 +116,9 @@ Automated **VietQR bank transfer** plugin for Vietnamese Minecraft servers (Pape
 | `/simppayadmin reconcile <refId\|orderCode> <player\|uuid> [amount]` | Verify a late/expired order directly with PayOS/SePay and credit safely | `simppay.admin.reconcile` | `op` |
 | `/simppayadmin export [today\|week\|month\|all\|YYYY-MM-DD YYYY-MM-DD]` | Export sanitized UTF-8 BOM CSV report to `plugins/SimpPay/exports/` | `simppay.admin.export` | `op` |
 | `/simppayadmin creator [name\|all]` | View Creator/Affiliate code usage, revenue & commission summary | `simppay.admin.creator` | `op` |
-| `/simppayadmin migrateuuid <oldName\|uuid> <newName\|uuid>` | Safely migrate all payment logs, streak, bundles, coupons & rewards to a new UUID *(Console/whitelisted)* | `simppay.admin.migrateuuid` | `op` |
+| `/simppayadmin migrateuuid <oldName\|uuid> <newName\|uuid>` | Safely migrate all payment logs, streak, bundles, monthly pass, coupons & rewards to a new UUID *(Console/whitelisted)* | `simppay.admin.migrateuuid` | `op` |
 | `/simppayadmin viewhistory [player]` (`/simppayadmin lichsu`) | View server-wide or player recharge history | `simppay.admin.viewhistory` | `op` |
-| `/simppayadmin deleteplayer <player\|uuid>` | Reset a player's payment log, streak, bundles, coupons & pending rewards *(Console/whitelisted)* | `simppay.admin.deleteplayer` | `op` |
+| `/simppayadmin deleteplayer <player\|uuid>` | Reset a player's payment log, streak, bundles, monthly pass, VIP claims, coupons & pending rewards *(Console/whitelisted)* | `simppay.admin.deleteplayer` | `op` |
 | `/simppayadmin reloadservermilestone` | Reload server milestones and bossbars | `simppay.admin.reloadservermilestone` | `op` |
 | `/simppayadmin reloadplayermilestone <player>` | Reload a player's personal milestones | `simppay.admin.reloadplayermilestone` | `op` |
 | `/simppayadmin fakebank <amount> [player]` | Trigger a simulated banking success event *(Console/whitelisted)* | `simppay.admin.fakebank` | `op` |
@@ -132,6 +135,10 @@ Compatible with leaderboard plugins such as [ajLeaderboards](https://www.spigotm
 | `%simppay_total%` / `%simppay_daily_total%` / `_weekly_` / `_monthly_` / `_yearly_` | Player recharge totals (`_formatted` supported) |
 | `%simppay_server_total%` / `_daily_` / `_weekly_` / `_monthly_` / `_yearly_` | Server-wide recharge totals (`_formatted` supported) |
 | `%simppay_bank_total%` / `%simppay_card_total%` | Server-wide totals by banking or scratch cards (`_formatted` supported) |
+| `%simppay_vip_tier%` / `_name%` / `_bonus%` / `_next_name%` / `_next_remaining_formatted%` / `_progress_bar%` | Auto VIP Tier rank, permanent bonus %, gap to next tier & MiniMessage progress bar |
+| `%simppay_pass_active%` / `_days_left%` / `_can_claim%` / `_total_claimed%` | 30-day Monthly Pass status, remaining days, and daily claim readiness |
+| `%simppay_top_name_<period>_<rank>%` / `_amount_<period>_<rank>%` / `%simppay_rank_<period>%` | Non-blocking SQL-cached leaderboard (`period`: `all`, `month`, `week`, `day`; `rank`: `1..100`) |
+| `%simppay_goal_current_formatted%` / `_target_formatted%` / `_remaining_formatted%` / `_percent%` | Persistent Community Donation Goal progress |
 | `%simppay_streak%` / `%simppay_streak_next_milestone%` / `%simppay_streak_remaining%` | Player's active consecutive daily recharge streak & next reward |
 | `%simppay_active_code%` | Player's currently active coupon or Creator code |
 | `%simppay_pending_rewards%` | Number of unclaimed queued offline/pre-login reward commands |
@@ -145,6 +152,7 @@ Compatible with leaderboard plugins such as [ajLeaderboards](https://www.spigotm
 ```text
 plugins/SimpPay/
 ├── bundles-config.yml
+├── celebration-config.yml
 ├── coins-config.yml
 ├── coupon-config.yml
 ├── database-config.yml
@@ -155,10 +163,12 @@ plugins/SimpPay/
 ├── message-config.yml
 ├── moc-nap-config.yml
 ├── moc-nap-server-config.yml
+├── monthly-pass-config.yml
 ├── naplandau-config.yml
 ├── network-sync-config.yml
 ├── security-config.yml
 ├── streak-config.yml
+├── vip-tier-config.yml
 ├── banking/
 │   ├── banking-config.yml
 │   ├── payos/
@@ -181,6 +191,7 @@ plugins/SimpPay/
     └── server-payment-history-menu-config.yml
 ```
 
+- Configure Growth & Conversion features in `vip-tier-config.yml` (Auto VIP Tiers + permanent bonus %), `monthly-pass-config.yml` (30-day Welkin-style daily reward pass), and `celebration-config.yml` (Big Donor zero-damage fireworks, interactive `[👏 Cảm ơn]` rewards & persistent Community Donation Goal)
 - Configure Cracked Server Hardening (AuthMe/nLogin guard, offline reward queue, Anti-Alt IP limits, console-only sensitive admin lock) in `security-config.yml`
 - Select `gui-type: AUTO | MENU | DIALOG | CHAT` in `main-config.yml` and customize chest deposit presets in `menus/bank-menu-config.yml`
 - Configure VietQR Bundles in `bundles-config.yml`, Coupons/Creator codes in `coupon-config.yml`, Happy Hour schedules in `happy-hour-config.yml`, and daily Streaks in `streak-config.yml`

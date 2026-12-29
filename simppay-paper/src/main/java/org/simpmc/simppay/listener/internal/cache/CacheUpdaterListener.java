@@ -23,12 +23,20 @@ public class CacheUpdaterListener implements Listener {
         plugin.getFoliaLib().getScheduler().runAsync(task2 -> {
             plugin.getDatabaseService().getPlayerService().createPlayer(player);
             plugin.getCacheDataService().refreshPlayerCache(player.getUniqueId());
+            if (plugin.getMonthlyPassService() != null) {
+                plugin.getMonthlyPassService().preloadPlayerPass(player.getUniqueId());
+            }
         });
         // If no backend auth plugin is active (e.g. proxy-side auth or online-mode),
-        // schedule pending reward auto-delivery on join. When AuthMe/nLogin/OpeNLogin IS active,
+        // schedule pending reward auto-delivery & Monthly Pass reminder on join. When AuthMe/nLogin/OpeNLogin IS active,
         // AuthGuardHook's LoginEvent callback handles delivery safely AFTER /login completes.
-        if (plugin.getPendingRewardService() != null && AuthGuardHook.isAuthenticated(player)) {
-            plugin.getPendingRewardService().scheduleAutoDeliver(player);
+        if (AuthGuardHook.isAuthenticated(player)) {
+            if (plugin.getPendingRewardService() != null) {
+                plugin.getPendingRewardService().scheduleAutoDeliver(player);
+            }
+            if (plugin.getMonthlyPassService() != null) {
+                plugin.getMonthlyPassService().scheduleLoginReminder(player);
+            }
         }
     }
 
@@ -39,6 +47,9 @@ public class CacheUpdaterListener implements Listener {
         plugin.getCacheDataService().clearPlayerCache(uuid);
         if (plugin.getBundleService() != null) {
             plugin.getBundleService().invalidatePlayerCache(uuid);
+        }
+        if (plugin.getMonthlyPassService() != null) {
+            plugin.getMonthlyPassService().invalidateCache(uuid);
         }
         org.simpmc.simppay.util.CommandRateLimiter.clearForPlayer(uuid);
         // Keep active banking session mapping intact across brief disconnects;

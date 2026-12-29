@@ -97,8 +97,39 @@ public final class BankDialog {
             body.add(MessageUtil.getComponentParsed(statusLine.toString(), player));
         }
 
+        // VIP Tier live progress bar & Community Donation Goal
+        if (plugin != null && plugin.getVipTierService() != null && plugin.getVipTierService().isEnabled()) {
+            long totalSpent = 0L;
+            if (plugin.getCacheDataService() != null) {
+                AtomicLong cachedTot = plugin.getCacheDataService().getPlayerTotalValue().get(player.getUniqueId());
+                if (cachedTot != null) {
+                    totalSpent = cachedTot.get();
+                }
+            }
+            var vip = plugin.getVipTierService().resolveStatus(totalSpent);
+            String bar = org.simpmc.simppay.service.VipTierService.buildProgressBar(vip.progressPercent(), 10);
+            if (vip.isMaxTier()) {
+                body.add(MessageUtil.getComponentParsed(
+                        "<#FBBF24>✦ Hạng: " + vip.currentTierDisplayName() + " <#475569>┃ <#34D399><bold>+"
+                                + vip.formattedBonusPercent() + "% xu vĩnh viễn</bold> <gray>(MAX)", player));
+            } else if (vip.nextTier() != null) {
+                body.add(MessageUtil.getComponentParsed(
+                        "<#FBBF24>✦ Hạng: " + vip.currentTierDisplayName() + " " + bar + " <#94A3B8>Thiếu <#FBBF24><bold>"
+                                + String.format("%,dđ", vip.remainingToNextVnd()) + "</bold> <#94A3B8>→ " + vip.nextTier().getDisplayName(), player));
+            }
+        }
+        if (plugin != null && plugin.getCelebrationService() != null) {
+            var goal = plugin.getCelebrationService().getCachedGoalProgress();
+            if (goal.enabled()) {
+                body.add(MessageUtil.getComponentParsed(
+                        "<#F59E0B>★ Mục tiêu cộng đồng: <white>" + String.format("%,dđ", goal.currentVnd())
+                                + " <#475569>/ <#34D399>" + String.format("%,dđ", goal.targetVnd())
+                                + " <#94A3B8>(" + String.format("%.0f%%", goal.percent()) + ")", player));
+            }
+        }
+
         body.add(MessageUtil.getComponentParsed(
-                "<#94A3B8>Chọn mệnh giá bên dưới, mua <#FBBF24>Gói Nạp<#94A3B8> hoặc dùng <white>/bank gift <tên> <tiền> <#94A3B8>để tặng bạn bè.", player));
+                "<#94A3B8>Chọn mệnh giá bên dưới, mua <#FBBF24>Gói Nạp / Thẻ Tháng<#94A3B8> hoặc xem <#F59E0B>Top Nạp<#94A3B8>.", player));
 
         List<DialogButtonSpec> buttons = new ArrayList<>();
 
@@ -138,6 +169,30 @@ public final class BankDialog {
                     MessageUtil.getComponentParsed("<#94A3B8>Mua thẳng gói Tân Thủ, VIP, Combo Key bằng VietQR", player),
                     165,
                     (view, p) -> BankingCommand.openBundlesGui(p, org.simpmc.simppay.data.GuiType.DIALOG)
+            ));
+        }
+
+        // Monthly Pass shortcut (shows ready badge when daily reward can be claimed!)
+        if (plugin != null && plugin.getMonthlyPassService() != null && plugin.getMonthlyPassService().isEnabled()) {
+            var passSt = plugin.getMonthlyPassService().getCachedStatus(player.getUniqueId(), System.currentTimeMillis());
+            String passBtnText = passSt.active()
+                    ? (passSt.canClaimToday() ? "<#34D399><bold>🌟 Thẻ Tháng [Nhận Quà!]" : "<#F472B6><bold>🌟 Thẻ Tháng (" + passSt.daysRemaining() + "d)")
+                    : "<#F472B6><bold>🌟 Thẻ Tháng 30 Ngày";
+            buttons.add(new DialogButtonSpec(
+                    MessageUtil.getComponentParsed(passBtnText, player),
+                    MessageUtil.getComponentParsed("<#94A3B8>Mua 1 lần nhận quà mỗi ngày trong 30 ngày (/bank pass)", player),
+                    165,
+                    (view, p) -> BankingCommand.openMonthlyPassGui(p, org.simpmc.simppay.data.GuiType.DIALOG)
+            ));
+        }
+
+        // Leaderboard shortcut
+        if (plugin != null && plugin.getLeaderboardService() != null) {
+            buttons.add(new DialogButtonSpec(
+                    MessageUtil.getComponentParsed("<#F59E0B><bold>🏆 Bảng Xếp Hạng Top", player),
+                    MessageUtil.getComponentParsed("<#94A3B8>Xem Top nạp Tháng/Tuần/Ngày/Tổng & khoảng cách leo hạng (/bank top)", player),
+                    165,
+                    (view, p) -> BankingCommand.openLeaderboardGui(p, org.simpmc.simppay.service.LeaderboardService.Period.MONTHLY, org.simpmc.simppay.data.GuiType.DIALOG)
             ));
         }
 

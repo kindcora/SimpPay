@@ -94,6 +94,9 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 | `/bank <số tiền>` | Tạo nhanh phiên chuyển khoản VietQR (PayOS / SePay) | `simppay.banking` | `true` |
 | `/bank menu` \| `/bank dialog` | Mở trực tiếp giao diện Menu rương hoặc giao diện Dialog mới | `simppay.banking` | `true` |
 | `/bank goi [id]` (`/bank bundle`) | Mở Cửa hàng Gói Nạp hoặc mua trực tiếp gói theo ID | `simppay.banking` | `true` |
+| `/bank pass [buy\|claim]` (`/bank thethang`) | Mở giao diện Thẻ Tháng 30 Ngày, mua/gia hạn qua VietQR hoặc nhận quà mỗi ngày | `simppay.banking` | `true` |
+| `/bank top [month\|week\|day\|all]` (`/bank bxh`) | Mở Bảng Xếp Hạng Top Nạp kèm gợi ý thiếu bao nhiêu để vượt hạng trên | `simppay.banking` | `true` |
+| `/bank thank <mã>` (`/bank camon`) | Bấm nút `[👏 Cảm ơn]` nhận quà nhỏ khi có Đại Gia nạp lớn | `simppay.banking` | `true` |
 | `/bank code <mã\|clear>` | Áp dụng hoặc gỡ mã khuyến mãi / mã ủng hộ Creator | `simppay.banking` | `true` |
 | `/bank gift <tên> <số_tiền\|id_gói>` | Nạp xu hoặc mua Gói Nạp tặng bạn bè qua VietQR (có xác nhận chống gõ nhầm) | `simppay.banking` | `true` |
 | `/bank claim` (`/bank nhanqua`) | Nhận các phần thưởng nạp tiền đang chờ (khi offline / chưa login / đầy túi) | `simppay.banking` | `true` |
@@ -113,9 +116,9 @@ Giải pháp thanh toán **chuyển khoản VietQR tự động** dành cho Serv
 | `/simppayadmin reconcile <refId\|orderCode> <tên\|uuid> [số tiền]` | Truy vấn trực tiếp PayOS/SePay đối soát & bù đơn quá hạn (chặn cộng trùng) | `simppay.admin.reconcile` | `op` |
 | `/simppayadmin export [today\|week\|month\|all\|YYYY-MM-DD YYYY-MM-DD]` | Xuất báo cáo kế toán CSV UTF-8 BOM vào `plugins/SimpPay/exports/` | `simppay.admin.export` | `op` |
 | `/simppayadmin creator [tên\|all]` | Xem thống kê doanh số & hoa hồng mã Creator/Affiliate | `simppay.admin.creator` | `op` |
-| `/simppayadmin migrateuuid <tên\|uuid_cũ> <tên\|uuid_mới>` | Di chuyển toàn bộ lịch sử nạp, streak, gói nạp, coupon & quà chờ sang UUID mới *(Console/whitelist)* | `simppay.admin.migrateuuid` | `op` |
+| `/simppayadmin migrateuuid <tên\|uuid_cũ> <tên\|uuid_mới>` | Di chuyển toàn bộ lịch sử nạp, streak, gói nạp, thẻ tháng, coupon & quà chờ sang UUID mới *(Console/whitelist)* | `simppay.admin.migrateuuid` | `op` |
 | `/simppayadmin viewhistory [tên]` (`/simppayadmin lichsu`) | Xem lịch sử nạp toàn server hoặc của một người chơi | `simppay.admin.viewhistory` | `op` |
-| `/simppayadmin deleteplayer <tên\|uuid>` | Xóa lịch sử nạp, streak, gói nạp, coupon & quà chờ của người chơi *(Console/whitelist)* | `simppay.admin.deleteplayer` | `op` |
+| `/simppayadmin deleteplayer <tên\|uuid>` | Xóa lịch sử nạp, streak, gói nạp, thẻ tháng, hạng VIP, coupon & quà chờ *(Console/whitelist)* | `simppay.admin.deleteplayer` | `op` |
 | `/simppayadmin reloadservermilestone` | Tải lại mốc nạp toàn server & BossBar | `simppay.admin.reloadservermilestone` | `op` |
 | `/simppayadmin reloadplayermilestone <tên>` | Tải lại mốc nạp của một người chơi | `simppay.admin.reloadplayermilestone` | `op` |
 | `/simppayadmin fakebank <số tiền> [tên]` | Giả lập sự kiện nạp chuyển khoản thành công *(Console/whitelist)* | `simppay.admin.fakebank` | `op` |
@@ -132,6 +135,10 @@ Có thể dùng để tạo bảng xếp hạng top nạp với [ajLeaderboards]
 | `%simppay_total%` / `%simppay_daily_total%` / `_weekly_` / `_monthly_` / `_yearly_` | Tổng nạp của người chơi (hỗ trợ `_formatted`) |
 | `%simppay_server_total%` / `_daily_` / `_weekly_` / `_monthly_` / `_yearly_` | Tổng nạp toàn server (hỗ trợ `_formatted`) |
 | `%simppay_bank_total%` / `%simppay_card_total%` | Tổng nạp qua ngân hàng hoặc thẻ cào toàn server (hỗ trợ `_formatted`) |
+| `%simppay_vip_tier%` / `_name%` / `_bonus%` / `_next_name%` / `_next_remaining_formatted%` / `_progress_bar%` | Hạng VIP Tự Động, % thưởng vĩnh viễn, số tiền thiếu để lên hạng & thanh tiến độ |
+| `%simppay_pass_active%` / `_days_left%` / `_can_claim%` / `_total_claimed%` | Trạng thái Thẻ Tháng 30 Ngày, số ngày còn lại & trạng thái nhận quà hôm nay |
+| `%simppay_top_name_<period>_<rank>%` / `_amount_<period>_<rank>%` / `%simppay_rank_<period>%` | Bảng xếp hạng SQL cache không giật lag (`period`: `all`, `month`, `week`, `day`; `rank`: `1..100`) |
+| `%simppay_goal_current_formatted%` / `_target_formatted%` / `_remaining_formatted%` / `_percent%` | Tiến độ Mục Tiêu Nạp Cộng Đồng toàn server |
 | `%simppay_streak%` / `%simppay_streak_next_milestone%` / `%simppay_streak_remaining%` | Chuỗi nạp liên tiếp hiện tại & số ngày tới mốc thưởng kế tiếp |
 | `%simppay_active_code%` | Mã khuyến mãi / mã Creator người chơi đang áp dụng |
 | `%simppay_pending_rewards%` | Số phần thưởng nạp tiền đang chờ nhận (`/bank claim`) |
@@ -145,6 +152,7 @@ Có thể dùng để tạo bảng xếp hạng top nạp với [ajLeaderboards]
 ```text
 plugins/SimpPay/
 ├── bundles-config.yml
+├── celebration-config.yml
 ├── coins-config.yml
 ├── coupon-config.yml
 ├── database-config.yml
@@ -155,10 +163,12 @@ plugins/SimpPay/
 ├── message-config.yml
 ├── moc-nap-config.yml
 ├── moc-nap-server-config.yml
+├── monthly-pass-config.yml
 ├── naplandau-config.yml
 ├── network-sync-config.yml
 ├── security-config.yml
 ├── streak-config.yml
+├── vip-tier-config.yml
 ├── banking/
 │   ├── banking-config.yml
 │   ├── payos/
@@ -181,6 +191,7 @@ plugins/SimpPay/
     └── server-payment-history-menu-config.yml
 ```
 
+- Cấu hình bộ tính năng kích nạp tại `vip-tier-config.yml` (Hạng VIP tự thăng hạng + thưởng % xu vĩnh viễn), `monthly-pass-config.yml` (Thẻ Tháng 30 Ngày nhận quà mỗi ngày), và `celebration-config.yml` (Vinh danh Đại Gia pháo hoa an toàn, nút `[👏 Cảm ơn]` & Mục Tiêu Cộng Đồng toàn server)
 - Cấu hình bảo vệ Server Crack (chặn AuthMe/nLogin, hàng đợi trả thưởng khi offline, chống farm nick clone theo IP, khóa lệnh admin nhạy cảm) tại `security-config.yml`
 - Chọn kiểu giao diện `gui-type: AUTO | MENU | DIALOG | CHAT` tại `main-config.yml` và tùy chỉnh menu rương tại `menus/bank-menu-config.yml`
 - Cấu hình Gói Nạp tại `bundles-config.yml`, Mã giảm giá/Creator tại `coupon-config.yml`, Giờ Vàng tại `happy-hour-config.yml`, và Chuỗi nạp tại `streak-config.yml`

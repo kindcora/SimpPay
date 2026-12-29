@@ -23,6 +23,12 @@ public class ReloadCommand {
             if (plugin.getHappyHourService() != null) {
                 plugin.getHappyHourService().reload();
             }
+            if (plugin.getCelebrationService() != null) {
+                plugin.getCelebrationService().reload();
+            }
+            if (plugin.getLeaderboardService() != null) {
+                plugin.getLeaderboardService().invalidateAll();
+            }
             if (plugin.getNetworkSyncService() != null) {
                 plugin.getNetworkSyncService().reload();
             }

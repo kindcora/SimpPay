@@ -142,6 +142,68 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                 initiateGiftCommand(player, label, args[1], args[2], confirmed);
                 return true;
             }
+            case "top", "bxh", "leaderboard" -> {
+                org.simpmc.simppay.service.LeaderboardService.Period period = org.simpmc.simppay.service.LeaderboardService.Period.MONTHLY;
+                GuiType mode = null;
+                for (int i = 1; i < args.length; i++) {
+                    String token = args[i].toLowerCase(Locale.ROOT);
+                    if ("menu".equals(token)) {
+                        mode = GuiType.MENU;
+                    } else if ("dialog".equals(token)) {
+                        mode = GuiType.DIALOG;
+                    } else {
+                        period = org.simpmc.simppay.service.LeaderboardService.Period.parse(token);
+                    }
+                }
+                openLeaderboardGui(player, period, mode);
+                return true;
+            }
+            case "pass", "thethang" -> {
+                if (args.length >= 2) {
+                    String sub = args[1].toLowerCase(Locale.ROOT);
+                    if ("claim".equals(sub) || "nhan".equals(sub) || "nhanqua".equals(sub)) {
+                        SPPlugin plugin = SPPlugin.getInstance();
+                        if (plugin == null || plugin.getMonthlyPassService() == null) {
+                            MessageUtil.sendMessage(player, "<color:#ff5555>Hệ thống Thẻ Tháng chưa sẵn sàng!");
+                            return true;
+                        }
+                        long waitMs = org.simpmc.simppay.util.CommandRateLimiter.tryAcquire(player.getUniqueId(), "bank:pass_claim", 3_000L);
+                        if (waitMs > 0L) {
+                            long sec = Math.max(1L, (waitMs + 999L) / 1000L);
+                            MessageUtil.sendMessage(player, "<yellow>Vui lòng đợi <white>" + sec + " giây <yellow>trước khi bấm nhận lại!");
+                            return true;
+                        }
+                        plugin.getMonthlyPassService().handlePlayerClaimCommand(player);
+                        return true;
+                    } else if ("buy".equals(sub) || "mua".equals(sub) || "giahan".equals(sub)) {
+                        initiateMonthlyPassPurchase(player);
+                        return true;
+                    } else if ("menu".equals(sub)) {
+                        openMonthlyPassGui(player, GuiType.MENU);
+                        return true;
+                    } else if ("dialog".equals(sub)) {
+                        openMonthlyPassGui(player, GuiType.DIALOG);
+                        return true;
+                    }
+                }
+                openMonthlyPassGui(player, null);
+                return true;
+            }
+            case "thank", "camon" -> {
+                if (args.length < 2) {
+                    MessageUtil.sendMessage(player, "<gray>Hãy bấm vào nút <yellow>[👏 Cảm ơn] <gray>trong khung chat khi có người nạp lớn!");
+                    return true;
+                }
+                long waitMs = org.simpmc.simppay.util.CommandRateLimiter.tryAcquire(player.getUniqueId(), "bank:thank", 2_000L);
+                if (waitMs > 0L) {
+                    return true;
+                }
+                SPPlugin plugin = SPPlugin.getInstance();
+                if (plugin != null && plugin.getCelebrationService() != null) {
+                    plugin.getCelebrationService().handlePlayerThankCommand(player, args[1]);
+                }
+                return true;
+            }
             default -> {
                 initiateDepositFromInput(player, args[0]);
                 return true;
@@ -215,6 +277,128 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                 }
             });
         });
+    }
+
+    public static void openLeaderboardGui(
+            Player player,
+            org.simpmc.simppay.service.LeaderboardService.Period period,
+            GuiType explicitMode
+    ) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (plugin == null || plugin.getLeaderboardService() == null) {
+            MessageUtil.sendMessage(player, "<color:#ff5555>Bảng xếp hạng nạp tiền chưa sẵn sàng!");
+            return;
+        }
+        MainConfig mainConfig = ConfigManager.getInstance().getConfig(MainConfig.class);
+        GuiType configured = explicitMode != null
+                ? explicitMode
+                : (mainConfig != null && mainConfig.guiType != null && mainConfig.guiType != GuiType.CHAT
+                ? mainConfig.guiType
+                : GuiType.AUTO);
+        PaperDialogSupport.ResolvedGuiMode resolved = PaperDialogSupport.resolveForPlayer(player, configured, false);
+
+        plugin.getFoliaLib().getScheduler().runAsync(task -> {
+            var snap = plugin.getLeaderboardService().getSnapshot(period);
+            if (!player.isOnline()) {
+                return;
+            }
+            plugin.getFoliaLib().getScheduler().runAtEntity(player, t -> {
+                switch (resolved) {
+                    case BEDROCK_FORM -> {
+                        if (!openBedrockTopForm(player, snap)) {
+                            org.simpmc.simppay.menu.bank.TopMenuView.openWithSnapshot(player, snap);
+                        }
+                    }
+                    case DIALOG -> {
+                        if (!org.simpmc.simppay.menu.dialog.TopDialog.open(player, snap)) {
+                            org.simpmc.simppay.menu.bank.TopMenuView.openWithSnapshot(player, snap);
+                        }
+                    }
+                    default -> org.simpmc.simppay.menu.bank.TopMenuView.openWithSnapshot(player, snap);
+                }
+            });
+        });
+    }
+
+    public static void openMonthlyPassGui(Player player, GuiType explicitMode) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (plugin == null || plugin.getMonthlyPassService() == null || !plugin.getMonthlyPassService().isEnabled()) {
+            MessageUtil.sendMessage(player, "<color:#ff5555>Hệ thống Thẻ Tháng hiện đang tạm tắt!");
+            return;
+        }
+        MainConfig mainConfig = ConfigManager.getInstance().getConfig(MainConfig.class);
+        GuiType configured = explicitMode != null
+                ? explicitMode
+                : (mainConfig != null && mainConfig.guiType != null && mainConfig.guiType != GuiType.CHAT
+                ? mainConfig.guiType
+                : GuiType.AUTO);
+        PaperDialogSupport.ResolvedGuiMode resolved = PaperDialogSupport.resolveForPlayer(player, configured, false);
+
+        plugin.getFoliaLib().getScheduler().runAsync(task -> {
+            var status = plugin.getMonthlyPassService().getStatus(player.getUniqueId(), System.currentTimeMillis());
+            if (!player.isOnline()) {
+                return;
+            }
+            plugin.getFoliaLib().getScheduler().runAtEntity(player, t -> {
+                switch (resolved) {
+                    case BEDROCK_FORM -> {
+                        if (!openBedrockPassForm(player, status)) {
+                            org.simpmc.simppay.menu.bank.PassMenuView.openWithStatus(player, status);
+                        }
+                    }
+                    case DIALOG -> {
+                        if (!org.simpmc.simppay.menu.dialog.PassDialog.open(player, status)) {
+                            org.simpmc.simppay.menu.bank.PassMenuView.openWithStatus(player, status);
+                        }
+                    }
+                    default -> org.simpmc.simppay.menu.bank.PassMenuView.openWithStatus(player, status);
+                }
+            });
+        });
+    }
+
+    public static void initiateMonthlyPassPurchase(Player player) {
+        if (!org.simpmc.simppay.hook.AuthGuardHook.ensureAuthenticated(player)) {
+            return;
+        }
+        SPPlugin plugin = SPPlugin.getInstance();
+        if (plugin == null || plugin.getMonthlyPassService() == null || !plugin.getMonthlyPassService().isEnabled()) {
+            MessageUtil.sendMessage(player, "<color:#ff5555>Hệ thống Thẻ Tháng hiện đang tạm tắt!");
+            return;
+        }
+        dispatchDepositOrder(player, null, null, 0L, null, org.simpmc.simppay.service.MonthlyPassService.DEFAULT_PASS_ID);
+    }
+
+    private static boolean openBedrockTopForm(Player player, org.simpmc.simppay.service.LeaderboardService.LeaderboardSnapshot snap) {
+        try {
+            Class<?> bankFormClass = Class.forName("org.simpmc.simppay.forms.BankForm");
+            Object form = bankFormClass.getMethod("getTopForm", Player.class, org.simpmc.simppay.service.LeaderboardService.LeaderboardSnapshot.class)
+                    .invoke(null, player, snap);
+            Class<?> floodgateUtilClass = Class.forName("org.simpmc.simppay.util.FloodgateUtil");
+            floodgateUtilClass.getMethod("sendForm", UUID.class, Object.class).invoke(null, player.getUniqueId(), form);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean openBedrockPassForm(Player player, org.simpmc.simppay.service.MonthlyPassService.PassStatus status) {
+        try {
+            Class<?> bankFormClass = Class.forName("org.simpmc.simppay.forms.BankForm");
+            Object form = bankFormClass.getMethod("getMonthlyPassForm", Player.class, org.simpmc.simppay.service.MonthlyPassService.PassStatus.class)
+                    .invoke(null, player, status);
+            Class<?> floodgateUtilClass = Class.forName("org.simpmc.simppay.util.FloodgateUtil");
+            floodgateUtilClass.getMethod("sendForm", UUID.class, Object.class).invoke(null, player.getUniqueId(), form);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static void applyCouponCode(Player player, String rawCode) {
@@ -524,6 +708,17 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             long rawAmount,
             String requestedBundleId
     ) {
+        dispatchDepositOrder(buyer, giftRecipientUUID, giftRecipientName, rawAmount, requestedBundleId, null);
+    }
+
+    private static void dispatchDepositOrder(
+            Player buyer,
+            UUID giftRecipientUUID,
+            String giftRecipientName,
+            long rawAmount,
+            String requestedBundleId,
+            String requestedPassId
+    ) {
         SPPlugin plugin = SPPlugin.getInstance();
         MessageConfig messageConfig = ConfigManager.getInstance().getConfig(MessageConfig.class);
         UUID buyerUUID = buyer.getUniqueId();
@@ -576,9 +771,28 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
         plugin.getFoliaLib().getScheduler().runAsync(task -> {
             long finalAmount = rawAmount;
             String resolvedBundleId = null;
+            String resolvedPassId = null;
 
-            // 1. Validate bundle eligibility off main thread (checks recipient per-player limit & buyer per-IP limit)
-            if (requestedBundleId != null && !requestedBundleId.isBlank()) {
+            // 1a. Validate Monthly Pass eligibility off main thread
+            if (requestedPassId != null && !requestedPassId.isBlank()) {
+                org.simpmc.simppay.service.MonthlyPassService passService = plugin.getMonthlyPassService();
+                if (passService == null || !passService.isEnabled() || passService.getConfig() == null) {
+                    releaseLocalOnly(plugin, buyerUUID, paymentUUID);
+                    MessageUtil.sendMessage(buyerUUID, "<color:#ff5555>Hệ thống Thẻ Tháng hiện đang tạm tắt!");
+                    return;
+                }
+                var check = passService.checkPurchaseAllowed(beneficiaryUUID, buyerIpHash, System.currentTimeMillis());
+                if (!check.allowed()) {
+                    releaseLocalOnly(plugin, buyerUUID, paymentUUID);
+                    MessageUtil.sendMessage(buyerUUID, check.errorMessage());
+                    playSound(buyerUUID, messageConfig, PaymentStatus.FAILED);
+                    return;
+                }
+                resolvedPassId = requestedPassId.trim();
+                finalAmount = passService.getConfig().priceVnd;
+            }
+            // 1b. Validate bundle eligibility off main thread (checks recipient per-player limit & buyer per-IP limit)
+            else if (requestedBundleId != null && !requestedBundleId.isBlank()) {
                 BundleService bundleService = plugin.getBundleService();
                 if (bundleService == null) {
                     releaseLocalOnly(plugin, buyerUUID, paymentUUID);
@@ -633,6 +847,7 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                     .amount(finalAmount)
                     .couponCode(attachedCoupon)
                     .bundleId(resolvedBundleId)
+                    .passId(resolvedPassId)
                     .giftSenderUUID(isGift ? buyerUUID : null)
                     .giftSenderName(isGift ? buyerName : null)
                     .build();
@@ -666,6 +881,9 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                 MessageUtil.sendMessage(buyerUUID, "<gold><bold>🎁 Đang tạo mã VietQR tặng cho <yellow>"
                         + (giftRecipientName != null ? giftRecipientName : beneficiaryUUID)
                         + " <gray>(<green>" + String.format("%,dđ", finalAmount) + "<gray>)!");
+            } else if (resolvedPassId != null) {
+                MessageUtil.sendMessage(buyerUUID, "<#FBBF24><bold>🌟 Đang tạo mã VietQR mua/gia hạn Thẻ Tháng VIP</bold> <gray>(<#34D399>"
+                        + String.format("%,dđ", finalAmount) + "<gray>)!");
             }
         });
     }
@@ -698,6 +916,14 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
                     out.addAll(plugin.getBundleService().getEnabledBundles().keySet());
                 }
                 return out.stream().filter(s -> s.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
+            }
+            if ("top".equals(sub) || "bxh".equals(sub) || "leaderboard".equals(sub)) {
+                return List.of("month", "week", "day", "all", "menu", "dialog").stream()
+                        .filter(s -> s.startsWith(prefix)).toList();
+            }
+            if ("pass".equals(sub) || "thethang".equals(sub)) {
+                return List.of("claim", "buy", "menu", "dialog").stream()
+                        .filter(s -> s.startsWith(prefix)).toList();
             }
             if ("code".equals(sub) || "coupon".equals(sub) || "ma".equals(sub)) {
                 return List.of("clear").stream().filter(s -> s.startsWith(prefix)).toList();
@@ -745,10 +971,12 @@ public class BankingCommand implements CommandExecutor, TabCompleter {
             List<Long> amounts = (suggestedAmounts != null && !suggestedAmounts.isEmpty())
                     ? suggestedAmounts
                     : DEFAULT_SUGGESTED_AMOUNTS;
-            List<String> candidates = new ArrayList<>(amounts.size() + 8);
+            List<String> candidates = new ArrayList<>(amounts.size() + 10);
             candidates.add("menu");
             candidates.add("dialog");
             candidates.add("goi");
+            candidates.add("pass");
+            candidates.add("top");
             candidates.add("code");
             candidates.add("gift");
             candidates.add("claim");

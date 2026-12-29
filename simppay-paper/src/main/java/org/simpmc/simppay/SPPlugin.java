@@ -79,6 +79,14 @@ public final class SPPlugin extends JavaPlugin {
     private org.simpmc.simppay.service.UuidMigrationService uuidMigrationService;
     @Getter
     private org.simpmc.simppay.service.PendingOrderRecoveryService pendingOrderRecoveryService;
+    @Getter
+    private org.simpmc.simppay.service.VipTierService vipTierService;
+    @Getter
+    private org.simpmc.simppay.service.LeaderboardService leaderboardService;
+    @Getter
+    private org.simpmc.simppay.service.MonthlyPassService monthlyPassService;
+    @Getter
+    private org.simpmc.simppay.service.CelebrationService celebrationService;
     private HookManager hookManager;
     private boolean dev = false;
     @Getter
@@ -127,6 +135,14 @@ public final class SPPlugin extends JavaPlugin {
         pendingRewardService = new org.simpmc.simppay.service.PendingRewardService(database.getPendingRewardDao());
         uuidMigrationService = new org.simpmc.simppay.service.UuidMigrationService(database);
         pendingOrderRecoveryService = new org.simpmc.simppay.service.PendingOrderRecoveryService(database.getActivePendingOrderDao());
+        vipTierService = new org.simpmc.simppay.service.VipTierService(
+                databaseService.getPlayerService(),
+                databaseService.getPlayerDataService(),
+                pendingRewardService
+        );
+        leaderboardService = new org.simpmc.simppay.service.LeaderboardService(database);
+        monthlyPassService = new org.simpmc.simppay.service.MonthlyPassService(database.getMonthlyPassDao());
+        celebrationService = new org.simpmc.simppay.service.CelebrationService(database.getNetworkCounterDao());
         cacheDataService = CacheDataService.getInstance();
         hookManager = new HookManager(this);
         paymentService = new PaymentService();
@@ -135,8 +151,12 @@ public final class SPPlugin extends JavaPlugin {
             if (pendingRewardService != null) {
                 pendingRewardService.scheduleAutoDeliver(player);
             }
+            if (monthlyPassService != null) {
+                monthlyPassService.scheduleLoginReminder(player);
+            }
         });
         happyHourService.start(this);
+        celebrationService.init(this);
         networkSyncService.start();
         registerListener();
         commandHandler.onEnable();
@@ -147,7 +167,7 @@ public final class SPPlugin extends JavaPlugin {
     }
 
     private void printStartupBanner() {
-        String version = getDescription() != null ? getDescription().getVersion() : "1.7.1";
+        String version = getDescription() != null ? getDescription().getVersion() : "1.8.0";
         String gateway = String.valueOf(PaymentService.getBankAPI());
         org.simpmc.simppay.config.types.MainConfig mainCfg = ConfigManager.getInstance().getConfig(org.simpmc.simppay.config.types.MainConfig.class);
         DatabaseConfig dbCfg = ConfigManager.getInstance().getConfig(DatabaseConfig.class);
@@ -160,7 +180,9 @@ public final class SPPlugin extends JavaPlugin {
         getLogger().info("  ✦ SimpPay v" + version + " — VietQR Banking Plugin ✦");
         getLogger().info("  ▸ Gateway: " + gateway + " | GUI: " + guiMode + " | DB: " + dbType);
         getLogger().info("  ▸ Server : " + mode + " | AuthGuard: " + auth);
-        getLogger().info("  ▸ Bedrock: " + (floodgateEnabled ? "Floodgate ON" : "OFF") + " | Sync: " + sync + " | Recovery: ACTIVE");
+        getLogger().info("  ▸ Growth : VIP=" + (vipTierService != null && vipTierService.isEnabled() ? "ON" : "OFF")
+                + " | Pass=" + (monthlyPassService != null && monthlyPassService.isEnabled() ? "ON" : "OFF")
+                + " | Top=/bank top | Sync=" + sync);
         getLogger().info("==================================================");
     }
 
@@ -217,6 +239,9 @@ public final class SPPlugin extends JavaPlugin {
         }
         if (happyHourService != null) {
             happyHourService.shutdown();
+        }
+        if (celebrationService != null) {
+            celebrationService.shutdown();
         }
         if (milestoneService != null) {
             milestoneService.clearAllBossBars();
@@ -299,6 +324,8 @@ public final class SPPlugin extends JavaPlugin {
                 .with(
                         new org.simpmc.simppay.menu.bank.BankMenuView(),
                         new org.simpmc.simppay.menu.bank.BundleMenuView(),
+                        new org.simpmc.simppay.menu.bank.TopMenuView(),
+                        new org.simpmc.simppay.menu.bank.PassMenuView(),
                         new CardListView(),
                         new CardPriceView(),
                         new PaymentHistoryView(),

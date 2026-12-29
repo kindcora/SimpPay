@@ -144,9 +144,88 @@ public class BankMenuView extends View {
                     .replaceInLores("{code}", codeLabel)
                     .replaceInLores("{happy_hour}", happyHourStr)
                     .getItemStack(player);
+            // Dynamically append live VIP Tier progress bar & Community Goal so players see conversion triggers right in /bank menu
+            if (infoStack.getItemMeta() != null) {
+                org.bukkit.inventory.meta.ItemMeta meta = infoStack.getItemMeta();
+                java.util.List<net.kyori.adventure.text.Component> lore = meta.lore() != null
+                        ? new java.util.ArrayList<>(meta.lore())
+                        : new java.util.ArrayList<>();
+                if (plugin != null && plugin.getVipTierService() != null && plugin.getVipTierService().isEnabled()) {
+                    long totalSpent = 0L;
+                    if (plugin.getCacheDataService() != null) {
+                        java.util.concurrent.atomic.AtomicLong cachedTot =
+                                plugin.getCacheDataService().getPlayerTotalValue().get(player.getUniqueId());
+                        if (cachedTot != null) {
+                            totalSpent = cachedTot.get();
+                        }
+                    }
+                    var vip = plugin.getVipTierService().resolveStatus(totalSpent);
+                    String bar = org.simpmc.simppay.service.VipTierService.buildProgressBar(vip.progressPercent(), 10);
+                    if (vip.isMaxTier()) {
+                        lore.add(MessageUtil.getComponentParsed("<#FBBF24>✦ Hạng VIP: " + vip.currentTierDisplayName()
+                                + " <gray>(<#34D399>+" + vip.formattedBonusPercent() + "% xu<gray>)", player));
+                    } else if (vip.nextTier() != null) {
+                        lore.add(MessageUtil.getComponentParsed("<#FBBF24>✦ Hạng VIP: " + vip.currentTierDisplayName()
+                                + " " + bar, player));
+                        lore.add(MessageUtil.getComponentParsed("<#94A3B8>  Thiếu <#FBBF24>" + String.format("%,dđ", vip.remainingToNextVnd())
+                                + " <#94A3B8>→ " + vip.nextTier().getDisplayName(), player));
+                    }
+                }
+                if (plugin != null && plugin.getCelebrationService() != null) {
+                    var goal = plugin.getCelebrationService().getCachedGoalProgress();
+                    if (goal.enabled()) {
+                        lore.add(MessageUtil.getComponentParsed("<#F59E0B>★ Mục tiêu server: <white>"
+                                + String.format("%,dđ", goal.currentVnd()) + "<#475569>/<#34D399>"
+                                + String.format("%,dđ", goal.targetVnd()) + " <#94A3B8>("
+                                + String.format("%.0f%%", goal.percent()) + ")", player));
+                    }
+                }
+                meta.lore(lore);
+                infoStack.setItemMeta(meta);
+            }
             render.layoutSlot('I', infoStack).onClick(click -> {
                 click.closeForPlayer();
                 org.simpmc.simppay.util.HelpFormatter.sendPlayerHelp(click.getPlayer(), "bank");
+            });
+        }
+
+        // Top row dynamic growth shortcuts: slot 1 = Top Leaderboard, slot 7 = Monthly Pass (non-invasive, works with existing configs!)
+        if (plugin != null && plugin.getLeaderboardService() != null) {
+            ItemStack topBtn = new ItemStack(org.bukkit.Material.SUNFLOWER);
+            org.bukkit.inventory.meta.ItemMeta tm = topBtn.getItemMeta();
+            if (tm != null) {
+                tm.displayName(MessageUtil.getComponentParsed("<#F59E0B><bold>🏆 Bảng Xếp Hạng Top", player));
+                tm.lore(List.of(
+                        MessageUtil.getComponentParsed("<#94A3B8>Xem Top 10 đại gia & hạng của bạn", player),
+                        MessageUtil.getComponentParsed("<#FBBF24>▶ Bấm để mở /bank top", player)
+                ));
+                topBtn.setItemMeta(tm);
+            }
+            render.slot(1, topBtn).onClick(click -> {
+                click.closeForPlayer();
+                BankingCommand.openLeaderboardGui(click.getPlayer(), org.simpmc.simppay.service.LeaderboardService.Period.MONTHLY, org.simpmc.simppay.data.GuiType.MENU);
+            });
+        }
+        if (plugin != null && plugin.getMonthlyPassService() != null && plugin.getMonthlyPassService().isEnabled()) {
+            var passSt = plugin.getMonthlyPassService().getCachedStatus(player.getUniqueId(), System.currentTimeMillis());
+            ItemStack passBtn = new ItemStack(passSt.active() && passSt.canClaimToday()
+                    ? org.bukkit.Material.ENCHANTED_BOOK
+                    : org.bukkit.Material.BOOK);
+            org.bukkit.inventory.meta.ItemMeta pm = passBtn.getItemMeta();
+            if (pm != null) {
+                String pTitle = passSt.active()
+                        ? (passSt.canClaimToday() ? "<#34D399><bold>🌟 Thẻ Tháng [Nhận Quà!]" : "<#F472B6><bold>🌟 Thẻ Tháng (" + passSt.daysRemaining() + " ngày)")
+                        : "<#F472B6><bold>🌟 Thẻ Tháng 30 Ngày";
+                pm.displayName(MessageUtil.getComponentParsed(pTitle, player));
+                pm.lore(List.of(
+                        MessageUtil.getComponentParsed("<#94A3B8>Mua 1 lần, nhận quà mỗi ngày trong 30 ngày!", player),
+                        MessageUtil.getComponentParsed("<#FBBF24>▶ Bấm để mở /bank pass", player)
+                ));
+                passBtn.setItemMeta(pm);
+            }
+            render.slot(7, passBtn).onClick(click -> {
+                click.closeForPlayer();
+                BankingCommand.openMonthlyPassGui(click.getPlayer(), org.simpmc.simppay.data.GuiType.MENU);
             });
         }
 

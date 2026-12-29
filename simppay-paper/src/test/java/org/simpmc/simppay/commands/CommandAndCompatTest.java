@@ -18,6 +18,8 @@ class CommandAndCompatTest {
         assertTrue(all.contains("menu"));
         assertTrue(all.contains("dialog"));
         assertTrue(all.contains("goi"));
+        assertTrue(all.contains("pass"));
+        assertTrue(all.contains("top"));
         assertTrue(all.contains("code"));
         assertTrue(all.contains("gift"));
         assertTrue(all.contains("claim"));
@@ -30,6 +32,8 @@ class CommandAndCompatTest {
         assertEquals(List.of("claim"), BankingCommand.suggest(new String[]{"cl"}));
         assertEquals(List.of("gift"), BankingCommand.suggest(new String[]{"gi"}));
         assertEquals(List.of("help"), BankingCommand.suggest(new String[]{"he"}));
+        assertEquals(List.of("pass"), BankingCommand.suggest(new String[]{"pa"}));
+        assertEquals(List.of("top"), BankingCommand.suggest(new String[]{"to"}));
         assertEquals(List.of("dialog"), BankingCommand.suggest(new String[]{"di"}));
         assertEquals(List.of("menu"), BankingCommand.suggest(new String[]{"me"}));
         assertEquals(List.of("goi"), BankingCommand.suggest(new String[]{"go"}));
@@ -37,7 +41,7 @@ class CommandAndCompatTest {
         assertTrue(BankingCommand.suggest(new String[]{"50000", ""}).isEmpty());
 
         List<String> custom = BankingCommand.suggest(new String[]{""}, List.of(25000L, 150000L));
-        assertEquals(List.of("menu", "dialog", "goi", "code", "gift", "claim", "cancel", "help", "25000", "150000"), custom);
+        assertEquals(List.of("menu", "dialog", "goi", "pass", "top", "code", "gift", "claim", "cancel", "help", "25000", "150000"), custom);
     }
 
     @Test

@@ -41,10 +41,19 @@ public class DeletePlayerCommand {
             if (plugin.getPendingRewardService() != null) {
                 plugin.getPendingRewardService().deleteAllForPlayer(targetPlayer.getUuid());
             }
+            if (plugin.getMonthlyPassService() != null) {
+                plugin.getMonthlyPassService().deleteForPlayer(targetPlayer.getUuid());
+            }
+            if (plugin.getVipTierService() != null) {
+                plugin.getVipTierService().resetPlayerVipClaims(targetPlayer);
+            }
+            if (plugin.getLeaderboardService() != null) {
+                plugin.getLeaderboardService().invalidateAll();
+            }
             plugin.getCacheDataService().refreshPlayerCache(targetPlayer.getUuid());
             plugin.getCacheDataService().updateServerDataCache();
             plugin.getMilestoneService().loadPlayerMilestone(targetPlayer.getUuid());
-            MessageUtil.sendMessage(sender, "<color:#B3E664>Đã xóa toàn bộ lịch sử nạp, streak, gói nạp, coupon và quà chờ của người chơi <white>"
+            MessageUtil.sendMessage(sender, "<color:#B3E664>Đã xóa toàn bộ lịch sử nạp, streak, gói nạp, thẻ tháng, hạng VIP, coupon và quà chờ của người chơi <white>"
                     + targetPlayer.getName() + " <gray>(" + targetPlayer.getUuid() + ")<color:#B3E664>!");
         });
     }

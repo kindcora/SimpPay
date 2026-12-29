@@ -108,6 +108,7 @@ public class PendingOrderRecoveryService {
                     detail.getAmount(),
                     detail.getCouponCode(),
                     detail.getBundleId(),
+                    detail.getPassId(),
                     createdAtMillis,
                     expiresAtMillis,
                     ActivePendingOrder.STATUS_PENDING
@@ -324,6 +325,7 @@ public class PendingOrderRecoveryService {
                     .description(row.getDescription() != null ? row.getDescription() : refId)
                     .couponCode(row.getCouponCode())
                     .bundleId(row.getBundleId())
+                    .passId(row.getPassId())
                     .giftSenderUUID(giftSender)
                     .giftSenderName(giftSender != null ? row.getBuyerName() : null)
                     .build();

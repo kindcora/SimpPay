@@ -44,6 +44,7 @@ class ConfigSerializationRoundtripTest {
                 BankingConfig.class,
                 BundlesConfig.class,
                 CardConfig.class,
+                CelebrationConfig.class,
                 CoinsConfig.class,
                 CouponConfig.class,
                 DatabaseConfig.class,
@@ -51,9 +52,11 @@ class ConfigSerializationRoundtripTest {
                 HappyHourConfig.class,
                 MainConfig.class,
                 MessageConfig.class,
+                MonthlyPassConfig.class,
                 NetworkSyncConfig.class,
                 SecurityConfig.class,
                 StreakConfig.class,
+                VipTierConfig.class,
                 MocNapConfig.class,
                 MocNapServerConfig.class,
                 NaplandauConfig.class
@@ -122,6 +125,20 @@ class ConfigSerializationRoundtripTest {
         BundlesConfig bundles = roundtrip(BundlesConfig.class, tempDir.resolve("BundlesConfig.yml"), props);
         assertTrue(bundles.enabled);
         assertNotNull(bundles.findBundle("tan-thu"));
+
+        VipTierConfig vip = roundtrip(VipTierConfig.class, tempDir.resolve("VipTierConfig.yml"), props);
+        assertTrue(vip.enabled);
+        assertEquals(4, vip.getSortedValidTiers().size());
+
+        MonthlyPassConfig pass = roundtrip(MonthlyPassConfig.class, tempDir.resolve("MonthlyPassConfig.yml"), props);
+        assertTrue(pass.enabled);
+        assertEquals(50_000L, pass.priceVnd);
+        assertEquals(30, pass.durationDays);
+
+        CelebrationConfig celeb = roundtrip(CelebrationConfig.class, tempDir.resolve("CelebrationConfig.yml"), props);
+        assertTrue(celeb.enabled);
+        assertTrue(celeb.communityGoalEnabled);
+        assertEquals(2_000_000L, celeb.communityGoalTargetVnd);
 
         NetworkSyncConfig netSync = roundtrip(NetworkSyncConfig.class, tempDir.resolve("NetworkSyncConfig.yml"), props);
         assertFalse(netSync.enabled);
